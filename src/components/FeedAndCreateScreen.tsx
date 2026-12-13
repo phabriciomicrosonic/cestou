@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { detectCategoryByName } from "@/lib/categories";
+import { isImageImproper } from "@/lib/imageModeration";
 import type { PantryItem } from "./DespensaScreen";
 import type { RecipeIngredient, RecipeRecord } from "./CardapioScreen";
 
@@ -148,6 +149,8 @@ export const FeedAndCreateScreen: React.FC<FeedAndCreateScreenProps> = ({
 
   // Menu de três pontinhos por receita
   const [openMenuRecipeId, setOpenMenuRecipeId] = useState<string | null>(null);
+  const [censoredMap, setCensoredMap] = useState<Record<string, boolean>>({});
+  const [revealedMap, setRevealedMap] = useState<Record<string, boolean>>({});
 
   // Comentários inline
   const [openCommentsId, setOpenCommentsId] = useState<string | null>(null);
@@ -600,6 +603,7 @@ export const FeedAndCreateScreen: React.FC<FeedAndCreateScreenProps> = ({
             const authorLabel = rec.author_name || "Cestou Oficial";
             const authorInitial = authorLabel.charAt(0).toUpperCase();
             const mine = isOwnRecipe(rec);
+            const isCensored = Boolean(censoredMap[rec.id]) && !revealedMap[rec.id];
 
             return (
               <article
@@ -1060,4 +1064,5 @@ export const FeedAndCreateScreen: React.FC<FeedAndCreateScreenProps> = ({
     </div>
   );
 };
+
 
