@@ -2,6 +2,8 @@
 import { CestouLogo, IconHome } from "./CestouIcons";
 import { supabase } from "@/integrations/supabase/client";
 import type { User } from "@supabase/supabase-js";
+import { useNavigate } from "@tanstack/react-router";
+import { isAdminEmail } from "@/lib/admin";
 
 export interface UserProfileData {
   username: string;
@@ -78,6 +80,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [deleting, setDeleting] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const navigate = useNavigate();
 
   const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -348,6 +351,22 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           )}
         </form>
 
+        {isAdminEmail(user?.email) && (
+          <div className="bg-white p-5 rounded-3xl border border-blue-200 shadow-xs space-y-2">
+            <p className="text-xs font-bold text-[#1E293B]">Área Administrativa</p>
+            <p className="text-[11px] text-[#64748B]">
+              Ferramentas internas para avaliar/excluir receitas e colar novas receitas.
+            </p>
+            <button
+              type="button"
+              onClick={() => navigate({ to: "/admin-receitas" })}
+              className="w-full py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs transition"
+            >
+              Abrir Painel Admin de Receitas
+            </button>
+          </div>
+        )}
+
         {/* Card Sair e Deletar Conta */}
         <div className="bg-white p-5 rounded-3xl border border-slate-100 shadow-xs space-y-3">
           <button
@@ -409,3 +428,4 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     </div>
   );
 };
+
