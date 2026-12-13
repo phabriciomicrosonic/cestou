@@ -47,7 +47,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
     {
       id: "compras",
       label: "Ir às Compras",
-      subtitle: ${itensListaCount} ,
+      subtitle: `${itensListaCount} ${itensListaCount === 1 ? "item na lista" : "itens na lista"}`,
       Icon: IconIrAsCompras,
     },
     {
@@ -159,7 +159,9 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 className={isActive ? "ring-2 ring-[#4169E1] rounded-full" : "opacity-80"}
               />
               <span
-                className={	ext-[10px] font-bold }
+                className={`text-[10px] font-bold ${
+                  isActive ? "text-[#4169E1]" : "text-[#64748B]"
+                }`}
               >
                 {label}
               </span>

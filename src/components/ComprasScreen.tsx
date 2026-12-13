@@ -99,9 +99,10 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
           </button>
         </div>
 
-        {/* Cartão de Pré-orçamento dentro de Ir às Compras */}
         <div
-          className={mt-4 rounded-2xl p-4 text-white shadow-sm transition-colors }
+          className={`mt-4 rounded-2xl p-4 text-white shadow-sm transition-colors ${
+            estourou ? "bg-red-600" : "bg-[#4169E1]"
+          }`}
         >
           <div className="flex items-center justify-between text-xs text-blue-100">
             <span>Pré-orçamento no carrinho</span>
@@ -147,15 +148,15 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
               <div className="mt-3 h-2 w-full rounded-full bg-white/25 overflow-hidden">
                 <div
                   className="h-full rounded-full bg-white transition-all duration-300"
-                  style={{ width: ${percentual}% }}
+                  style={{ width: `${percentual}%` }}
                 />
               </div>
 
               <div className="mt-2 flex justify-between text-[11px] text-blue-100">
                 <span>
                   {estourou
-                    ? Passou  do limite
-                    : Restam }
+                    ? `Passou ${formatMoney(totalCarrinho - budget)} do limite`
+                    : `Restam ${formatMoney(Math.max(0, budget - totalCarrinho))}`}
                 </span>
                 <span>Total previsto: {formatMoney(totalLista)}</span>
               </div>
@@ -165,7 +166,6 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
       </header>
 
       <main className="px-5 mt-5 space-y-4">
-        {/* Formulário rápido para adicionar item */}
         <form
           onSubmit={handleAddItem}
           className="bg-white p-4 rounded-2xl border border-slate-100 shadow-xs space-y-2.5"
@@ -204,7 +204,6 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
           </div>
         </form>
 
-        {/* Lista de itens */}
         <div className="space-y-2">
           {items.length === 0 ? (
             <div className="bg-white p-6 rounded-2xl border border-slate-100 text-center text-sm text-[#64748B]">
@@ -214,7 +213,9 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
             items.map((item) => (
               <div
                 key={item.id}
-                className={g-white p-3.5 rounded-2xl border transition flex items-center justify-between gap-3 }
+                className={`bg-white p-3.5 rounded-2xl border transition flex items-center justify-between gap-3 ${
+                  item.checked ? "border-[#4169E1]/40 bg-[#EEF3FF]/40" : "border-slate-100"
+                }`}
               >
                 <button
                   type="button"
@@ -222,13 +223,19 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
                   className="flex items-center gap-3 text-left flex-1"
                 >
                   <span
-                    className={w-5 h-5 rounded-md border flex items-center justify-center text-xs font-bold }
+                    className={`w-5 h-5 rounded-md border flex items-center justify-center text-xs font-bold ${
+                      item.checked
+                        ? "bg-[#4169E1] border-[#4169E1] text-white"
+                        : "border-slate-300 text-transparent"
+                    }`}
                   >
                     ✓
                   </span>
                   <div>
                     <p
-                      className={	ext-sm font-bold }
+                      className={`text-sm font-bold ${
+                        item.checked ? "line-through text-[#64748B]" : "text-[#1E293B]"
+                      }`}
                     >
                       {item.name}
                     </p>
