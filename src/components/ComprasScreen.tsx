@@ -1,6 +1,16 @@
 ﻿import React, { useRef, useState } from "react";
-import { CestouLogo, IconCustoKg, IconHome } from "./CestouIcons";
+import {
+  CestouLogo,
+  IconCompraCompartilhada,
+  IconCustoKg,
+  IconHome,
+} from "./CestouIcons";
 import { extractProductFromPhoto } from "@/lib/photoOcr";
+import {
+  SUPERMARKET_CATEGORIES,
+  detectCategoryByName,
+  getCategoryById,
+} from "@/lib/categories";
 
 export interface ShoppingItem {
   id: string;
@@ -8,6 +18,7 @@ export interface ShoppingItem {
   qty: number;
   price: number;
   checked: boolean;
+  category?: string;
   photoUrl?: string;
 }
 
@@ -17,6 +28,7 @@ interface ComprasScreenProps {
   items: ShoppingItem[];
   onChangeItems: (items: ShoppingItem[]) => void;
   onFinishPurchase: (purchasedItems: ShoppingItem[], totalPaid: number) => void;
+  onOpenSharedModal?: () => void;
   onBackHome: () => void;
 }
 
@@ -26,16 +38,20 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
   items,
   onChangeItems,
   onFinishPurchase,
+  onOpenSharedModal,
   onBackHome,
 }) => {
   const [editingBudget, setEditingBudget] = useState(false);
   const [budgetInput, setBudgetInput] = useState(String(budget));
   const [name, setName] = useState("");
+  const [category, setCategory] = useState("mercearia");
+  const [manualCategory, setManualCategory] = useState(false);
   const [qty, setQty] = useState("1");
   const [price, setPrice] = useState("");
   const [photoPreview, setPhotoPreview] = useState<string>("");
   const [readingPhoto, setReadingPhoto] = useState(false);
   const [photoNotice, setPhotoNotice] = useState<string | null>(null);
+  const [selectedFilterCat, setSelectedFilterCat] = useState<string>("all");
 
   // Modal rápido de Custo por Kg dentro de Ir às Compras
   const [showKgModal, setShowKgModal] = useState(false);
@@ -62,6 +78,13 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
   const formatMoney = (val: number) =>
     val.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
+  const handleNameChange = (value: string) => {
+    setName(value);
+    if (!manualCategory) {
+      setCategory(detectCategoryByName(value));
+    }
+  };
+
   const handleSaveBudget = (e: React.FormEvent) => {
     e.preventDefault();
     const parsed = parseFloat(budgetInput.replace(",", "."));
@@ -80,13 +103,18 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
     try {
       const extracted = await extractProductFromPhoto(file);
       setPhotoPreview(extracted.previewUrl);
-      if (extracted.name && !name.trim()) setName(extracted.name);
+      if (extracted.name && !name.trim()) {
+        setName(extracted.name);
+        if (!manualCategory) {
+          setCategory(detectCategoryByName(extracted.name));
+        }
+      }
       if (extracted.price) setPrice(extracted.price);
 
       if (extracted.name || extracted.price) {
-        setPhotoNotice("Dados lidos da foto! Confira nome e preço antes de incluir.");
+        setPhotoNotice("Dados lidos da foto! Confira nome, corredor e preço antes de incluir.");
       } else {
-        setPhotoNotice("Foto anexada! Digite o nome e o preço abaixo.");
+        setPhotoNotice("Foto anexada! Preencha os dados abaixo.");
       }
     } catch {
       setPhotoNotice("Não foi possível ler o texto da foto, mas você pode preencher manualmente.");
@@ -108,6 +136,7 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
       qty: parsedQty,
       price: parsedPrice,
       checked: false,
+      category,
       photoUrl: photoPreview || undefined,
     };
 
@@ -115,6 +144,8 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
     setName("");
     setQty("1");
     setPrice("");
+    setCategory("mercearia");
+    setManualCategory(false);
     setPhotoPreview("");
     setPhotoNotice(null);
   };
@@ -129,7 +160,6 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
     onChangeItems(items.filter((item) => item.id !== id));
   };
 
-  // Cálculo comparativo rápido Custo por Kg / L
   const toBaseFactor = kgUnit === "g" || kgUnit === "ml" ? 1000 : 1;
   const baseLabel = kgUnit === "g" || kgUnit === "kg" ? "kg" : "L";
 
@@ -142,7 +172,9 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
   const unitCostB = wB > 0 && pB > 0 ? (pB / wB) * toBaseFactor : 0;
 
   const applyWinnerToForm = (winnerLabel: string, winnerWeight: string, winnerPrice: string) => {
-    setName(`${winnerLabel} (${winnerWeight}${kgUnit})`);
+    const fullLabel = `${winnerLabel} (${winnerWeight}${kgUnit})`;
+    setName(fullLabel);
+    setCategory(detectCategoryByName(fullLabel));
     setPrice(winnerPrice);
     setQty("1");
     setShowKgModal(false);
@@ -153,6 +185,17 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
     onFinishPurchase(checkedItems, totalCarrinho);
     setShowFinishConfirm(false);
   };
+
+  // Agrupamento por corredor do supermercado
+  const filteredItems =
+    selectedFilterCat === "all"
+      ? items
+      : items.filter((i) => (i.category || "mercearia") === selectedFilterCat);
+
+  const groupedCategories = SUPERMARKET_CATEGORIES.map((cat) => ({
+    category: cat,
+    items: filteredItems.filter((i) => (i.category || "mercearia") === cat.id),
+  })).filter((group) => group.items.length > 0);
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-[#1E293B] max-w-md mx-auto pb-28">
@@ -238,21 +281,30 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
           )}
         </div>
 
-        {/* Barra de atalho rápido dentro de Ir às Compras */}
-        <div className="mt-3 flex gap-2">
+        {/* Atalhos internos: Custo por Kg + Compra em Conjunto */}
+        <div className="mt-3 grid grid-cols-2 gap-2">
           <button
             type="button"
             onClick={() => setShowKgModal(true)}
-            className="flex-1 py-2 px-3 rounded-xl bg-[#EEF3FF] hover:bg-[#E0E9FF] text-[#4169E1] font-bold text-xs flex items-center justify-center gap-2 transition"
+            className="py-2 px-2.5 rounded-xl bg-[#EEF3FF] hover:bg-[#E0E9FF] text-[#4169E1] font-bold text-[11px] flex items-center justify-center gap-1.5 transition"
           >
             <IconCustoKg size={22} />
-            Comparar Custo por Kg
+            Custo por Kg
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenSharedModal}
+            className="py-2 px-2.5 rounded-xl bg-[#EEF3FF] hover:bg-[#E0E9FF] text-[#4169E1] font-bold text-[11px] flex items-center justify-center gap-1.5 transition"
+          >
+            <IconCompraCompartilhada size={22} />
+            Compra em Conjunto
           </button>
         </div>
       </header>
 
       <main className="px-5 mt-5 space-y-4">
-        {/* Formulário para incluir produto (com Importar por foto) */}
+        {/* Formulário para incluir produto */}
         <form
           onSubmit={handleAddItem}
           className="bg-white p-4 rounded-2xl border border-slate-100 shadow-xs space-y-2.5"
@@ -310,10 +362,27 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
           <input
             type="text"
             value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Nome do produto (ex: Arroz 5kg)"
+            onChange={(e) => handleNameChange(e.target.value)}
+            placeholder="Nome do produto (ex: Arroz 5kg, Frango, Leite)"
             className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:border-[#4169E1]"
           />
+
+          {/* Seletor de Corredor / Categoria */}
+          <select
+            value={category}
+            onChange={(e) => {
+              setCategory(e.target.value);
+              setManualCategory(true);
+            }}
+            className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-[#1E293B] bg-white focus:outline-none focus:border-[#4169E1]"
+          >
+            {SUPERMARKET_CATEGORIES.map((cat) => (
+              <option key={cat.id} value={cat.id}>
+                {cat.emoji} {cat.label}
+              </option>
+            ))}
+          </select>
+
           <div className="grid grid-cols-3 gap-2">
             <input
               type="number"
@@ -340,75 +409,121 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
           </div>
         </form>
 
-        {/* Lista de itens */}
-        <div className="space-y-2">
+        {/* Filtro rápido por corredor */}
+        {items.length > 0 && (
+          <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+            <button
+              type="button"
+              onClick={() => setSelectedFilterCat("all")}
+              className={`shrink-0 px-3 py-1.5 rounded-full text-[11px] font-bold transition ${
+                selectedFilterCat === "all"
+                  ? "bg-[#4169E1] text-white"
+                  : "bg-white text-[#64748B] border border-slate-200"
+              }`}
+            >
+              Todos ({items.length})
+            </button>
+            {SUPERMARKET_CATEGORIES.filter((c) =>
+              items.some((i) => (i.category || "mercearia") === c.id)
+            ).map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setSelectedFilterCat(cat.id)}
+                className={`shrink-0 px-3 py-1.5 rounded-full text-[11px] font-bold transition ${
+                  selectedFilterCat === cat.id
+                    ? "bg-[#4169E1] text-white"
+                    : "bg-white text-[#64748B] border border-slate-200"
+                }`}
+              >
+                {cat.emoji} {cat.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Lista agrupada por corredor do supermercado */}
+        <div className="space-y-4">
           {items.length === 0 ? (
             <div className="bg-white p-6 rounded-2xl border border-slate-100 text-center text-sm text-[#64748B]">
               Sua lista está vazia. Adicione itens acima ou importe por foto!
             </div>
           ) : (
-            items.map((item) => (
-              <div
-                key={item.id}
-                className={`bg-white p-3.5 rounded-2xl border transition flex items-center justify-between gap-3 ${
-                  item.checked ? "border-[#4169E1]/40 bg-[#EEF3FF]/40" : "border-slate-100"
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => toggleItem(item.id)}
-                  className="flex items-center gap-3 text-left flex-1 min-w-0"
-                >
-                  <span
-                    className={`w-5 h-5 shrink-0 rounded-md border flex items-center justify-center text-xs font-bold ${
-                      item.checked
-                        ? "bg-[#4169E1] border-[#4169E1] text-white"
-                        : "border-slate-300 text-transparent"
+            groupedCategories.map(({ category: cat, items: catItems }) => (
+              <div key={cat.id} className="space-y-2">
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-xs font-extrabold text-[#4169E1]">
+                    {cat.emoji} {cat.label}
+                  </span>
+                  <span className="text-[10px] text-[#64748B]">
+                    {catItems.length} {catItems.length === 1 ? "item" : "itens"}
+                  </span>
+                </div>
+
+                {catItems.map((item) => (
+                  <div
+                    key={item.id}
+                    className={`bg-white p-3.5 rounded-2xl border transition flex items-center justify-between gap-3 ${
+                      item.checked ? "border-[#4169E1]/40 bg-[#EEF3FF]/40" : "border-slate-100"
                     }`}
                   >
-                    ✓
-                  </span>
-                  {item.photoUrl && (
-                    <img
-                      src={item.photoUrl}
-                      alt={item.name}
-                      className="w-9 h-9 rounded-lg object-cover shrink-0 border border-slate-200"
-                    />
-                  )}
-                  <div className="truncate">
-                    <p
-                      className={`text-sm font-bold truncate ${
-                        item.checked ? "line-through text-[#64748B]" : "text-[#1E293B]"
-                      }`}
+                    <button
+                      type="button"
+                      onClick={() => toggleItem(item.id)}
+                      className="flex items-center gap-3 text-left flex-1 min-w-0"
                     >
-                      {item.name}
-                    </p>
-                    <p className="text-[11px] text-[#64748B]">
-                      {item.qty}x {formatMoney(item.price)}
-                    </p>
-                  </div>
-                </button>
+                      <span
+                        className={`w-5 h-5 shrink-0 rounded-md border flex items-center justify-center text-xs font-bold ${
+                          item.checked
+                            ? "bg-[#4169E1] border-[#4169E1] text-white"
+                            : "border-slate-300 text-transparent"
+                        }`}
+                      >
+                        ✓
+                      </span>
+                      {item.photoUrl && (
+                        <img
+                          src={item.photoUrl}
+                          alt={item.name}
+                          className="w-9 h-9 rounded-lg object-cover shrink-0 border border-slate-200"
+                        />
+                      )}
+                      <div className="truncate">
+                        <p
+                          className={`text-sm font-bold truncate ${
+                            item.checked ? "line-through text-[#64748B]" : "text-[#1E293B]"
+                          }`}
+                        >
+                          {item.name}
+                        </p>
+                        <p className="text-[11px] text-[#64748B]">
+                          {item.qty}x {formatMoney(item.price)}
+                        </p>
+                      </div>
+                    </button>
 
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="text-sm font-extrabold text-[#4169E1]">
-                    {formatMoney(item.qty * item.price)}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => removeItem(item.id)}
-                    className="text-xs text-slate-400 hover:text-red-500 px-1.5 py-1"
-                    title="Remover"
-                  >
-                    ✕
-                  </button>
-                </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-sm font-extrabold text-[#4169E1]">
+                        {formatMoney(item.qty * item.price)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => removeItem(item.id)}
+                        className="text-xs text-slate-400 hover:text-red-500 px-1.5 py-1"
+                        title="Remover"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </div>
             ))
           )}
         </div>
       </main>
 
-      {/* Barra flutuante para Finalizar Compra quando há itens no carrinho */}
+      {/* Barra flutuante para Finalizar Compra */}
       {checkedItems.length > 0 && (
         <div className="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-white border-t border-slate-200 p-4 z-20 shadow-lg">
           <button
@@ -430,8 +545,8 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
             <p className="text-xs text-[#64748B] leading-relaxed">
               Os <strong>{checkedItems.length} itens marcados</strong> (total de{" "}
               <strong className="text-[#4169E1]">{formatMoney(totalCarrinho)}</strong>) serão
-              enviados automaticamente para o estoque da sua <strong>Despensa</strong> e removidos
-              desta lista ativa.
+              enviados automaticamente para a sua <strong>Despensa</strong> organizados por
+              categoria de armazenamento!
             </p>
             <div className="flex gap-2.5 pt-2">
               <button
@@ -486,7 +601,6 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
               ))}
             </div>
 
-            {/* Opção A */}
             <div className="p-3 rounded-2xl border border-slate-200 space-y-2">
               <input
                 type="text"
@@ -520,7 +634,6 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
               )}
             </div>
 
-            {/* Opção B */}
             <div className="p-3 rounded-2xl border border-slate-200 space-y-2">
               <input
                 type="text"

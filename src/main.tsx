@@ -5,18 +5,13 @@ import { supabase } from "./integrations/supabase/client";
 import { LoginScreen } from "./components/LoginScreen";
 import { HomeDashboard, type AppTab } from "./components/HomeDashboard";
 import { ComprasScreen, type ShoppingItem } from "./components/ComprasScreen";
+import { DespensaScreen, type PantryItem } from "./components/DespensaScreen";
 import { CustoKgScreen } from "./components/CustoKgScreen";
 import { ProfileScreen, type UserProfileData } from "./components/ProfileScreen";
 import { CestouLogo, IconHome } from "./components/CestouIcons";
+import { ensureUserProfileInDb } from "./lib/usernameService";
+import { detectCategoryByName } from "./lib/categories";
 import type { User } from "@supabase/supabase-js";
-
-export interface PantryItem {
-  id: string;
-  name: string;
-  qty: number;
-  unit: string;
-  updatedAt: string;
-}
 
 function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -83,23 +78,10 @@ function App() {
     setTimeout(() => setToastMessage(null), 4000);
   };
 
-  const syncProfileFromUser = (u: User | null) => {
+  const syncProfileFromUser = async (u: User | null) => {
     if (!u) return;
-    const meta = u.user_metadata || {};
-    setProfile((prev) => ({
-      username:
-        meta.username ||
-        prev.username ||
-        u.email?.split("@")[0] ||
-        "usuario",
-      fullName:
-        meta.full_name ||
-        meta.name ||
-        prev.fullName ||
-        u.email?.split("@")[0] ||
-        "Usuário Cestou",
-      avatarUrl: meta.avatar_url || meta.picture || prev.avatarUrl || "",
-    }));
+    const ensured = await ensureUserProfileInDb(u);
+    setProfile(ensured);
   };
 
   useEffect(() => {
@@ -181,7 +163,6 @@ function App() {
   };
 
   const handleFinishPurchase = (purchasedItems: ShoppingItem[], totalPaid: number) => {
-    // Soma os itens comprados ao estoque da Despensa
     setPantryItems((prev) => {
       const updated = [...prev];
       for (const purchased of purchasedItems) {
@@ -191,7 +172,8 @@ function App() {
         if (existingIndex >= 0) {
           updated[existingIndex] = {
             ...updated[existingIndex],
-            qty: updated[existingIndex].qty + purchased.qty,
+            qty: Number((updated[existingIndex].qty + purchased.qty).toFixed(2)),
+            category: purchased.category || updated[existingIndex].category || detectCategoryByName(purchased.name),
             updatedAt: new Date().toISOString(),
           };
         } else {
@@ -200,6 +182,7 @@ function App() {
             name: purchased.name,
             qty: purchased.qty,
             unit: "un",
+            category: purchased.category || detectCategoryByName(purchased.name),
             updatedAt: new Date().toISOString(),
           });
         }
@@ -207,7 +190,6 @@ function App() {
       return updated;
     });
 
-    // Salva histórico resumido da compra
     try {
       const rawHist = localStorage.getItem("cestou_history");
       const hist = rawHist ? JSON.parse(rawHist) : [];
@@ -221,12 +203,11 @@ function App() {
       localStorage.setItem("cestou_history", JSON.stringify(hist.slice(0, 30)));
     } catch {}
 
-    // Remove da lista ativa apenas os itens que foram comprados
     const purchasedIds = new Set(purchasedItems.map((i) => i.id));
     setItems((prev) => prev.filter((i) => !purchasedIds.has(i.id)));
 
-    showToast(`Compra finalizada! ${purchasedItems.length} item(ns) enviado(s) para a Despensa.`);
-    setActiveTab("home");
+    showToast(`Compra finalizada! ${purchasedItems.length} item(ns) guardado(s) na Despensa.`);
+    setActiveTab("despensa");
   };
 
   const renderMainView = () => {
@@ -251,6 +232,30 @@ function App() {
           userName={firstName}
           avatarUrl={profile.avatarUrl}
           itensListaCount={items.length}
+          despensaCount={pantryItems.length}
+        />
+      );
+    }
+
+    if (activeTab === "despensa") {
+      return (
+        <DespensaScreen
+          pantryItems={pantryItems}
+          onChangePantry={setPantryItems}
+          onSendToShoppingList={(prodName, prodCategory) => {
+            setItems((prev) => [
+              {
+                id: Date.now().toString(),
+                name: prodName,
+                qty: 1,
+                price: 0,
+                checked: false,
+                category: prodCategory || detectCategoryByName(prodName),
+              },
+              ...prev,
+            ]);
+          }}
+          onBackHome={() => setActiveTab("home")}
         />
       );
     }
@@ -263,6 +268,9 @@ function App() {
           items={items}
           onChangeItems={setItems}
           onFinishPurchase={handleFinishPurchase}
+          onOpenSharedModal={() =>
+            showToast("Compra em Conjunto será ativada no próximo passo!")
+          }
           onBackHome={() => setActiveTab("home")}
         />
       );
@@ -279,6 +287,7 @@ function App() {
                 qty: 1,
                 price: prodPrice,
                 checked: false,
+                category: detectCategoryByName(prodName),
               },
               ...prev,
             ]);
@@ -288,24 +297,12 @@ function App() {
       );
     }
 
-    const titulos: Record<AppTab, string> = {
-      home: "Home",
-      perfil: "Meu Perfil",
-      compras: "Ir às Compras",
-      despensa: "Despensa",
-      compartilhada: "Compra em Conjunto",
-      cardapio: "Cardápio",
-      "cardapio-especial": "Cardápio Especial",
-      "custo-kg": "Custo por Kg",
-      "nota-fiscal": "Nota Fiscal",
-    };
-
     return (
       <div className="min-h-screen bg-[#F8FAFC] text-[#1E293B] max-w-md mx-auto pb-20">
         <header className="bg-white px-5 py-4 shadow-sm border-b border-slate-100 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <CestouLogo size={38} />
-            <h1 className="text-lg font-bold text-[#4169E1]">{titulos[activeTab]}</h1>
+            <h1 className="text-lg font-bold text-[#4169E1]">Cardápio</h1>
           </div>
           <button
             onClick={() => setActiveTab("home")}
@@ -318,9 +315,9 @@ function App() {
 
         <main className="p-6 text-center mt-10">
           <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-xs">
-            <p className="text-base font-bold text-[#1E293B]">{titulos[activeTab]}</p>
+            <p className="text-base font-bold text-[#1E293B]">Cardápio & Receitas</p>
             <p className="text-sm text-[#64748B] mt-2">
-              Tela pronta para construirmos esta função passo a passo!
+              Próximo módulo da nossa sequência!
             </p>
             <button
               onClick={() => setActiveTab("home")}
@@ -351,4 +348,3 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
     <App />
   </React.StrictMode>
 );
-

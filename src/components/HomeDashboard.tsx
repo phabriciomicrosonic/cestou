@@ -2,25 +2,19 @@
 import {
   CestouLogo,
   IconHome,
-  IconIrAsCompras,
   IconDespensa,
-  IconCompraCompartilhada,
   IconCardapio,
-  IconCardapioEspecial,
+  IconIrAsCompras,
   IconCustoKg,
-  IconNotaFiscal,
 } from "./CestouIcons";
 
 export type AppTab =
   | "home"
   | "perfil"
-  | "compras"
   | "despensa"
-  | "compartilhada"
   | "cardapio"
-  | "cardapio-especial"
-  | "custo-kg"
-  | "nota-fiscal";
+  | "compras"
+  | "custo-kg";
 
 interface HomeDashboardProps {
   activeTab: AppTab;
@@ -28,6 +22,7 @@ interface HomeDashboardProps {
   userName?: string;
   avatarUrl?: string;
   itensListaCount?: number;
+  despensaCount?: number;
 }
 
 export const HomeDashboard: React.FC<HomeDashboardProps> = ({
@@ -36,6 +31,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   userName = "Fabricio",
   avatarUrl = "",
   itensListaCount = 0,
+  despensaCount = 0,
 }) => {
   const menuItems: {
     id: AppTab;
@@ -44,46 +40,28 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
     Icon: React.FC<{ size?: number; className?: string }>;
   }[] = [
     {
-      id: "compras",
-      label: "Ir às Compras",
-      subtitle: `${itensListaCount} ${itensListaCount === 1 ? "item na lista" : "itens na lista"}`,
-      Icon: IconIrAsCompras,
-    },
-    {
       id: "despensa",
       label: "Despensa",
-      subtitle: "Estoque em dia",
+      subtitle: `${despensaCount} ${despensaCount === 1 ? "item em casa" : "itens em casa"} • Nota Fiscal`,
       Icon: IconDespensa,
-    },
-    {
-      id: "compartilhada",
-      label: "Compra em Conjunto",
-      subtitle: "Sincronizar ao vivo",
-      Icon: IconCompraCompartilhada,
     },
     {
       id: "cardapio",
       label: "Cardápio",
-      subtitle: "Rotina semanal/mensal",
+      subtitle: "Rotina & receitas especiais",
       Icon: IconCardapio,
     },
     {
-      id: "cardapio-especial",
-      label: "Cardápio Especial",
-      subtitle: "Receitas + o que falta",
-      Icon: IconCardapioEspecial,
+      id: "compras",
+      label: "Ir às Compras",
+      subtitle: `${itensListaCount} ${itensListaCount === 1 ? "item na lista" : "itens na lista"} • Em conjunto`,
+      Icon: IconIrAsCompras,
     },
     {
       id: "custo-kg",
       label: "Custo por Kg",
-      subtitle: "Comparar preços",
+      subtitle: "Comparar embalagens",
       Icon: IconCustoKg,
-    },
-    {
-      id: "nota-fiscal",
-      label: "Nota Fiscal",
-      subtitle: "Dar entrada rápida",
-      Icon: IconNotaFiscal,
     },
   ];
 
@@ -138,23 +116,26 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               className="bg-white p-4 rounded-2xl border border-slate-100 shadow-xs hover:border-[#4169E1]/40 hover:shadow-md active:scale-[0.98] transition-all flex flex-col items-center text-center"
             >
               <div className="mb-2.5">
-                <Icon size={56} />
+                <Icon size={60} />
               </div>
               <span className="text-sm font-bold text-[#1E293B] leading-tight">
                 {label}
               </span>
-              <span className="text-[11px] text-[#64748B] mt-1">{subtitle}</span>
+              <span className="text-[11px] text-[#64748B] mt-1 leading-snug">
+                {subtitle}
+              </span>
             </button>
           ))}
         </div>
       </main>
 
-      <nav className="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-white border-t border-slate-200 px-3 py-2 flex justify-around items-center z-20">
+      <nav className="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-white border-t border-slate-200 px-2 py-2 flex justify-around items-center z-20">
         {[
           { id: "home" as AppTab, label: "Home", Icon: IconHome },
-          { id: "compras" as AppTab, label: "Compras", Icon: IconIrAsCompras },
           { id: "despensa" as AppTab, label: "Despensa", Icon: IconDespensa },
           { id: "cardapio" as AppTab, label: "Cardápio", Icon: IconCardapio },
+          { id: "compras" as AppTab, label: "Compras", Icon: IconIrAsCompras },
+          { id: "custo-kg" as AppTab, label: "Custo/Kg", Icon: IconCustoKg },
         ].map(({ id, label, Icon }) => {
           const isActive = activeTab === id;
           return (
@@ -162,10 +143,10 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               key={id}
               type="button"
               onClick={() => onSelectTab(id)}
-              className="flex flex-col items-center gap-0.5 py-1 px-3 rounded-xl transition"
+              className="flex flex-col items-center gap-0.5 py-1 px-2 rounded-xl transition"
             >
               <Icon
-                size={28}
+                size={26}
                 className={isActive ? "ring-2 ring-[#4169E1] rounded-full" : "opacity-80"}
               />
               <span
