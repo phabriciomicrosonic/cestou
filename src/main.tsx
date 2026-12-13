@@ -8,9 +8,16 @@ import { ComprasScreen, type ShoppingItem } from "./components/ComprasScreen";
 import { DespensaScreen, type PantryItem } from "./components/DespensaScreen";
 import { CustoKgScreen } from "./components/CustoKgScreen";
 import { ProfileScreen, type UserProfileData } from "./components/ProfileScreen";
+import { AmigosScreen } from "./components/AmigosScreen";
 import { CestouLogo, IconHome } from "./components/CestouIcons";
 import { ensureUserProfileInDb } from "./lib/usernameService";
 import { detectCategoryByName } from "./lib/categories";
+import {
+  type AppNotification,
+  type FriendProfile,
+  type SessionMode,
+  triggerLocalPushNotification,
+} from "./lib/sharedPurchaseService";
 import type { User } from "@supabase/supabase-js";
 
 function App() {
@@ -21,6 +28,13 @@ function App() {
   const [checkingAuth, setCheckingAuth] = useState<boolean>(Boolean(supabase));
   const [activeTab, setActiveTab] = useState<AppTab>("home");
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [showNotifDrawer, setShowNotifDrawer] = useState(false);
+  const [sharedIntent, setSharedIntent] = useState<{
+    friend: FriendProfile;
+    mode: SessionMode;
+  } | null>(null);
 
   const [profile, setProfile] = useState<UserProfileData>(() => {
     try {
@@ -112,6 +126,59 @@ function App() {
     };
   }, []);
 
+  // Carrega e escuta notificações em tempo real (solicitações de amizade, convites, compras)
+  useEffect(() => {
+    if (!user || !supabase) {
+      setNotifications([]);
+      return;
+    }
+
+    const loadNotifs = async () => {
+      const { data } = await supabase
+        .from("notifications" as any)
+        .select("*")
+        .eq("recipient_id", user.id)
+        .order("created_at", { ascending: false })
+        .limit(20);
+      if (data) setNotifications(data as any[]);
+    };
+
+    loadNotifs();
+
+    const channel = supabase
+      .channel(`user-notifs-${user.id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "notifications",
+          filter: `recipient_id=eq.${user.id}`,
+        },
+        (payload) => {
+          const incoming = payload.new as AppNotification;
+          setNotifications((prev) => [incoming, ...prev]);
+          showToast(incoming.title);
+          triggerLocalPushNotification(incoming.title, incoming.body);
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [user?.id]);
+
+  const markAllNotificationsRead = async () => {
+    if (!user || !supabase) return;
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    await supabase
+      .from("notifications" as any)
+      .update({ read: true })
+      .eq("recipient_id", user.id)
+      .eq("read", false);
+  };
+
   if (checkingAuth) {
     return (
       <div className="min-h-screen bg-[#F8FAFC] flex flex-col items-center justify-center gap-3">
@@ -173,7 +240,10 @@ function App() {
           updated[existingIndex] = {
             ...updated[existingIndex],
             qty: Number((updated[existingIndex].qty + purchased.qty).toFixed(2)),
-            category: purchased.category || updated[existingIndex].category || detectCategoryByName(purchased.name),
+            category:
+              purchased.category ||
+              updated[existingIndex].category ||
+              detectCategoryByName(purchased.name),
             updatedAt: new Date().toISOString(),
           };
         } else {
@@ -210,6 +280,8 @@ function App() {
     setActiveTab("despensa");
   };
 
+  const unreadCount = notifications.filter((n) => !n.read).length;
+
   const renderMainView = () => {
     if (activeTab === "perfil") {
       return (
@@ -224,6 +296,20 @@ function App() {
       );
     }
 
+    if (activeTab === "amigos") {
+      return (
+        <AmigosScreen
+          user={user}
+          currentUsername={profile.username}
+          onStartSharedWithFriend={(friend, mode) => {
+            setSharedIntent({ friend, mode });
+            setActiveTab("compras");
+          }}
+          onBackHome={() => setActiveTab("home")}
+        />
+      );
+    }
+
     if (activeTab === "home") {
       return (
         <HomeDashboard
@@ -233,6 +319,11 @@ function App() {
           avatarUrl={profile.avatarUrl}
           itensListaCount={items.length}
           despensaCount={pantryItems.length}
+          unreadNotificationsCount={unreadCount}
+          onOpenNotifications={() => {
+            setShowNotifDrawer(true);
+            markAllNotificationsRead();
+          }}
         />
       );
     }
@@ -263,14 +354,16 @@ function App() {
     if (activeTab === "compras") {
       return (
         <ComprasScreen
+          user={user}
+          currentUsername={profile.username}
           budget={budget}
           onChangeBudget={setBudget}
           items={items}
           onChangeItems={setItems}
           onFinishPurchase={handleFinishPurchase}
-          onOpenSharedModal={() =>
-            showToast("Compra em Conjunto será ativada no próximo passo!")
-          }
+          initialSharedIntent={sharedIntent}
+          onClearSharedIntent={() => setSharedIntent(null)}
+          onOpenAmigos={() => setActiveTab("amigos")}
           onBackHome={() => setActiveTab("home")}
         />
       );
@@ -338,6 +431,51 @@ function App() {
           {toastMessage}
         </div>
       )}
+
+      {/* Gaveta de Notificações */}
+      {showNotifDrawer && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-40">
+          <div className="bg-white rounded-3xl p-5 max-w-sm w-full space-y-3 shadow-xl max-h-[80vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-extrabold text-[#4169E1]">Notificações</h2>
+              <button
+                type="button"
+                onClick={() => setShowNotifDrawer(false)}
+                className="text-xs font-bold text-slate-400 px-2 py-1"
+              >
+                ✕
+              </button>
+            </div>
+
+            {notifications.length === 0 ? (
+              <p className="text-xs text-[#64748B] text-center py-6">
+                Nenhuma notificação por enquanto.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {notifications.map((n) => (
+                  <div
+                    key={n.id}
+                    onClick={() => {
+                      setShowNotifDrawer(false);
+                      if (n.type === "friend_request" || n.type === "friend_accepted") {
+                        setActiveTab("amigos");
+                      } else if (n.type === "session_invite") {
+                        setActiveTab("compras");
+                      }
+                    }}
+                    className="p-3 rounded-2xl bg-[#F8FAFC] border border-slate-200 cursor-pointer hover:border-[#4169E1]"
+                  >
+                    <p className="text-xs font-extrabold text-[#1E293B]">{n.title}</p>
+                    <p className="text-[11px] text-[#64748B] mt-0.5">{n.body}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {renderMainView()}
     </>
   );
