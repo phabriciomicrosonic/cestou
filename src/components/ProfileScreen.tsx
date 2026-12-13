@@ -2,7 +2,7 @@
 import { CestouLogo, IconHome } from "./CestouIcons";
 import { supabase } from "@/integrations/supabase/client";
 import type { User } from "@supabase/supabase-js";
-import { useNavigate } from "@tanstack/react-router";
+import { AdminReceitasScreen } from "./AdminReceitasScreen";
 import { isAdminEmail } from "@/lib/admin";
 
 export interface UserProfileData {
@@ -80,7 +80,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [deleting, setDeleting] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const navigate = useNavigate();
+  const [showAdminPanel, setShowAdminPanel] = useState(false);
 
   const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -193,6 +193,23 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     .slice(0, 2)
     .map((p) => p[0]?.toUpperCase() || "")
     .join("");
+
+  if (showAdminPanel && isAdminEmail(user?.email)) {
+    return (
+      <div className="min-h-screen bg-slate-50 pb-12">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-4 flex justify-end">
+          <button
+            type="button"
+            onClick={() => setShowAdminPanel(false)}
+            className="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold text-[#1E293B] transition"
+          >
+            Voltar ao Perfil
+          </button>
+        </div>
+        <AdminReceitasScreen />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-[#1E293B] max-w-md mx-auto pb-24">
@@ -359,7 +376,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             </p>
             <button
               type="button"
-              onClick={() => navigate({ to: "/admin-receitas" })}
+              onClick={() => setShowAdminPanel(true)}
               className="w-full py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs transition"
             >
               Abrir Painel Admin de Receitas
@@ -428,4 +445,5 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     </div>
   );
 };
+
 

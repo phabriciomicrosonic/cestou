@@ -7,6 +7,8 @@ import {
   IconIrAsCompras,
   IconCustoKg,
 } from "./CestouIcons";
+import { FeedAndCreateScreen } from "./FeedAndCreateScreen";
+import type { PantryItem } from "./DespensaScreen";
 
 export type AppTab =
   | "home"
@@ -20,23 +22,31 @@ export type AppTab =
 interface HomeDashboardProps {
   activeTab: AppTab;
   onSelectTab: (tab: AppTab) => void;
+  userId?: string | null;
   userName?: string;
   avatarUrl?: string;
   itensListaCount?: number;
   despensaCount?: number;
+  pantryItems?: PantryItem[];
   unreadNotificationsCount?: number;
   onOpenNotifications?: () => void;
+  onAddIngredientsToList?: (
+    entries: Array<{ name: string; qty: number; unit: string; category: string }>
+  ) => void;
 }
 
 export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   activeTab,
   onSelectTab,
+  userId,
   userName = "Fabricio",
   avatarUrl = "",
   itensListaCount = 0,
   despensaCount = 0,
+  pantryItems = [],
   unreadNotificationsCount = 0,
   onOpenNotifications,
+  onAddIngredientsToList,
 }) => {
   const menuItems: {
     id: AppTab;
@@ -45,27 +55,33 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
     Icon: React.FC<{ size?: number; className?: string }>;
   }[] = [
     {
+      id: "home",
+      label: "Feed",
+      subtitle: "Receitas da comunidade",
+      Icon: IconHome,
+    },
+    {
       id: "despensa",
       label: "Despensa",
-      subtitle: `${despensaCount} ${despensaCount === 1 ? "item em casa" : "itens em casa"} • Nota Fiscal`,
+      subtitle: `${despensaCount} ${despensaCount === 1 ? "item" : "itens"}`,
       Icon: IconDespensa,
     },
     {
       id: "cardapio",
       label: "Cardápio",
-      subtitle: "Rotina & receitas especiais",
+      subtitle: "Rotina & especiais",
       Icon: IconCardapio,
     },
     {
       id: "compras",
       label: "Ir às Compras",
-      subtitle: `${itensListaCount} ${itensListaCount === 1 ? "item na lista" : "itens na lista"} • Em conjunto`,
+      subtitle: `${itensListaCount} ${itensListaCount === 1 ? "item" : "itens"}`,
       Icon: IconIrAsCompras,
     },
     {
       id: "custo-kg",
-      label: "Custo por Kg",
-      subtitle: "Comparar embalagens",
+      label: "Custo / Kg",
+      subtitle: "Comparar preços",
       Icon: IconCustoKg,
     },
   ];
@@ -73,99 +89,106 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   const initial = (userName || "C").charAt(0).toUpperCase();
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-[#1E293B] pb-24 max-w-md mx-auto">
-      <header className="bg-white px-5 pt-6 pb-5 rounded-b-3xl shadow-sm border-b border-slate-100">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <CestouLogo size={44} />
-            <div className="truncate">
-              <h1 className="text-xl font-extrabold tracking-tight text-[#4169E1]">
-                Cestou
-              </h1>
-              <p className="text-xs text-[#64748B] truncate">Olá, {userName}!</p>
+    <div className="min-h-screen bg-[#F8FAFC] text-[#1E293B] pb-24 md:pb-10">
+      <div className="max-w-6xl mx-auto px-4 pt-4 md:pt-6 grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
+        {/* Menu lateral no desktop / topo no mobile */}
+        <aside className="md:col-span-4 lg:col-span-3 bg-white rounded-3xl border border-slate-100 shadow-2xs p-4 md:sticky md:top-6 space-y-4">
+          <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <CestouLogo size={38} />
+              <div className="min-w-0">
+                <p className="text-sm font-extrabold text-[#4169E1] truncate">Cestou</p>
+                <p className="text-[11px] text-[#64748B] truncate">Olá, {userName}</p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {onOpenNotifications && (
+                <button
+                  type="button"
+                  onClick={onOpenNotifications}
+                  className="relative w-8 h-8 rounded-full bg-[#EEF3FF] text-[#4169E1] flex items-center justify-center text-xs font-bold"
+                  title="Notificações"
+                >
+                  🔔
+                  {unreadNotificationsCount > 0 && (
+                    <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-500 text-white text-[10px] font-extrabold flex items-center justify-center">
+                      {unreadNotificationsCount}
+                    </span>
+                  )}
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => onSelectTab("perfil")}
+                className="flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full bg-[#EEF3FF] text-[#4169E1] text-xs font-bold hover:bg-[#E0E9FF] transition"
+              >
+                {avatarUrl ? (
+                  <img
+                    src={avatarUrl}
+                    alt={userName}
+                    className="w-6 h-6 rounded-full object-cover"
+                  />
+                ) : (
+                  <span className="w-6 h-6 rounded-full bg-[#4169E1] text-white flex items-center justify-center text-xs font-extrabold">
+                    {initial}
+                  </span>
+                )}
+                <span>Perfil</span>
+              </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={onOpenNotifications}
-              className="relative w-9 h-9 rounded-full bg-[#EEF3FF] text-[#4169E1] flex items-center justify-center text-sm font-bold hover:bg-[#E0E9FF] transition"
-              title="Notificações"
-            >
-              🔔
-              {unreadNotificationsCount > 0 && (
-                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-500 text-white text-[10px] font-extrabold flex items-center justify-center">
-                  {unreadNotificationsCount}
-                </span>
-              )}
-            </button>
+          <nav className="grid grid-cols-2 md:grid-cols-1 gap-2">
+            {menuItems.map(({ id, label, subtitle, Icon }) => {
+              const isActive = activeTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => onSelectTab(id)}
+                  className={`w-full text-left p-2.5 rounded-2xl border transition flex items-center gap-2.5 ${
+                    isActive
+                      ? "bg-[#4169E1] border-[#4169E1] text-white shadow-2xs"
+                      : "bg-white border-slate-100 text-[#1E293B] hover:border-[#4169E1]/40"
+                  }`}
+                >
+                  <Icon size={20} />
+                  <div className="min-w-0">
+                    <div className="text-xs font-extrabold truncate">{label}</div>
+                    <div
+                      className={`text-[10px] truncate ${
+                        isActive ? "text-blue-100" : "text-[#64748B]"
+                      }`}
+                    >
+                      {subtitle}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </nav>
+        </aside>
 
-            <button
-              type="button"
-              onClick={() => onSelectTab("amigos")}
-              className="px-2.5 py-1.5 rounded-full bg-[#EEF3FF] text-[#4169E1] text-xs font-bold hover:bg-[#E0E9FF] transition"
-            >
-              Amigos
-            </button>
+        {/* Feed de receitas ao lado do menu */}
+        <section className="md:col-span-8 lg:col-span-9">
+          <FeedAndCreateScreen
+            userId={userId}
+            userName={userName}
+            pantryItems={pantryItems}
+            onAddIngredientsToList={(entries) => {
+              if (onAddIngredientsToList) {
+                onAddIngredientsToList(entries);
+              }
+            }}
+          />
+        </section>
+      </div>
 
-            <button
-              type="button"
-              onClick={() => onSelectTab("perfil")}
-              className="flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full bg-[#EEF3FF] text-[#4169E1] text-xs font-bold hover:bg-[#E0E9FF] transition"
-            >
-              {avatarUrl ? (
-                <img
-                  src={avatarUrl}
-                  alt={userName}
-                  className="w-6 h-6 rounded-full object-cover border border-white"
-                />
-              ) : (
-                <span className="w-6 h-6 rounded-full bg-[#4169E1] text-white flex items-center justify-center text-xs font-extrabold">
-                  {initial}
-                </span>
-              )}
-              Perfil
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <main className="px-5 mt-6">
-        <h2 className="text-sm font-bold text-[#1E293B] mb-3.5">
-          O que vamos fazer agora?
-        </h2>
-
-        <div className="grid grid-cols-2 gap-3.5">
-          {menuItems.map(({ id, label, subtitle, Icon }) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => onSelectTab(id)}
-              className="bg-white p-4 rounded-2xl border border-slate-100 shadow-xs hover:border-[#4169E1]/40 hover:shadow-md active:scale-[0.98] transition-all flex flex-col items-center text-center"
-            >
-              <div className="mb-2.5">
-                <Icon size={60} />
-              </div>
-              <span className="text-sm font-bold text-[#1E293B] leading-tight">
-                {label}
-              </span>
-              <span className="text-[11px] text-[#64748B] mt-1 leading-snug">
-                {subtitle}
-              </span>
-            </button>
-          ))}
-        </div>
-      </main>
-
-      <nav className="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-white border-t border-slate-200 px-2 py-2 flex justify-around items-center z-20">
-        {[
-          { id: "home" as AppTab, label: "Home", Icon: IconHome },
-          { id: "despensa" as AppTab, label: "Despensa", Icon: IconDespensa },
-          { id: "cardapio" as AppTab, label: "Cardápio", Icon: IconCardapio },
-          { id: "compras" as AppTab, label: "Compras", Icon: IconIrAsCompras },
-          { id: "custo-kg" as AppTab, label: "Custo/Kg", Icon: IconCustoKg },
-        ].map(({ id, label, Icon }) => {
+      {/* Barra inferior no mobile */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 px-2 py-2 flex justify-around items-center z-20">
+        {menuItems.map(({ id, label, Icon }) => {
           const isActive = activeTab === id;
           return (
             <button
@@ -174,10 +197,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               onClick={() => onSelectTab(id)}
               className="flex flex-col items-center gap-0.5 py-1 px-2 rounded-xl transition"
             >
-              <Icon
-                size={26}
-                className={isActive ? "ring-2 ring-[#4169E1] rounded-full" : "opacity-80"}
-              />
+              <Icon size={20} />
               <span
                 className={`text-[10px] font-bold ${
                   isActive ? "text-[#4169E1]" : "text-[#64748B]"
@@ -192,4 +212,3 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
     </div>
   );
 };
-

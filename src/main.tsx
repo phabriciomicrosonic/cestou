@@ -6,6 +6,7 @@ import { LoginScreen } from "./components/LoginScreen";
 import { HomeDashboard, type AppTab } from "./components/HomeDashboard";
 import { ComprasScreen, type ShoppingItem } from "./components/ComprasScreen";
 import { DespensaScreen, type PantryItem } from "./components/DespensaScreen";
+import { CardapioScreen } from "./components/CardapioScreen";
 import { CustoKgScreen } from "./components/CustoKgScreen";
 import { ProfileScreen, type UserProfileData } from "./components/ProfileScreen";
 import { AmigosScreen } from "./components/AmigosScreen";
@@ -407,18 +408,23 @@ function App() {
         </header>
 
         <main className="p-6 text-center mt-10">
-          <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-xs">
-            <p className="text-base font-bold text-[#1E293B]">Cardápio & Receitas</p>
-            <p className="text-sm text-[#64748B] mt-2">
-              Próximo módulo da nossa sequência!
-            </p>
-            <button
-              onClick={() => setActiveTab("home")}
-              className="mt-5 w-full py-2.5 rounded-xl bg-[#4169E1] text-white text-sm font-bold"
-            >
-              Voltar para a Tela Inicial
-            </button>
-          </div>
+          <CardapioScreen
+            onBackHome={() => setActiveTab("home")}
+            onAddIngredientsToList={(entries) => {
+              setItems((prev) => [
+                ...entries.map((entry, idx) => ({
+                  id: `${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+                  name: entry.name,
+                  qty: entry.qty,
+                  unit: entry.unit,
+                  price: 0,
+                  checked: false,
+                  category: entry.category,
+                })),
+                ...prev,
+              ]);
+            }}
+          />
         </main>
       </div>
     );
@@ -486,3 +492,4 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
     <App />
   </React.StrictMode>
 );
+
