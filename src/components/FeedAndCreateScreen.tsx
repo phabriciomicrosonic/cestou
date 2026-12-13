@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { detectCategoryByName } from "@/lib/categories";
 import type { PantryItem } from "./DespensaScreen";
@@ -970,6 +970,16 @@ export const FeedAndCreateScreen: React.FC<FeedAndCreateScreenProps> = ({
               </button>
             </div>
 
+            {openedRecipe.image_url && (
+              <div className="w-full rounded-2xl overflow-hidden bg-slate-100 border border-slate-100">
+                <img
+                  src={openedRecipe.image_url}
+                  alt={openedRecipe.title}
+                  className="w-full max-h-72 object-cover"
+                />
+              </div>
+            )}
+
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-extrabold uppercase tracking-wide text-[#4169E1]">
@@ -1050,3 +1060,4 @@ export const FeedAndCreateScreen: React.FC<FeedAndCreateScreenProps> = ({
     </div>
   );
 };
+

@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import ReactDOM from "react-dom/client";
 import "./styles.css";
 import { supabase } from "./integrations/supabase/client";
@@ -27,7 +27,21 @@ function App() {
     return localStorage.getItem("cestou_guest") === "true";
   });
   const [checkingAuth, setCheckingAuth] = useState<boolean>(Boolean(supabase));
-  const [activeTab, setActiveTab] = useState<AppTab>("home");
+  const validTabs: AppTab[] = ["home", "perfil", "amigos", "despensa", "cardapio", "compras", "custo-kg"];
+  const [activeTab, setActiveTab] = useState<AppTab>(() => {
+    const hashTab = window.location.hash.replace("#", "") as AppTab;
+    if (validTabs.includes(hashTab)) return hashTab;
+    const saved = localStorage.getItem("cestou_active_tab") as AppTab | null;
+    if (saved && validTabs.includes(saved)) return saved;
+    return "home";
+  });
+
+  useEffect(() => {
+    localStorage.setItem("cestou_active_tab", activeTab);
+    if (window.location.hash !== `#${activeTab}`) {
+      window.history.replaceState(null, "", `#${activeTab}`);
+    }
+  }, [activeTab]);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
@@ -475,5 +489,6 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
     <App />
   </React.StrictMode>
 );
+
 
 

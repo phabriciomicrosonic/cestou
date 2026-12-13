@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { CestouLogo, IconHome } from "./CestouIcons";
 import { detectCategoryByName } from "@/lib/categories";
@@ -1084,4 +1084,5 @@ export const CardapioScreen: React.FC<CardapioScreenProps> = ({
     </div>
   );
 };
+
 
