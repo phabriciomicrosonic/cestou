@@ -9,6 +9,14 @@ import { ProfileScreen, type UserProfileData } from "./components/ProfileScreen"
 import { CestouLogo, IconHome } from "./components/CestouIcons";
 import type { User } from "@supabase/supabase-js";
 
+export interface PantryItem {
+  id: string;
+  name: string;
+  qty: number;
+  unit: string;
+  updatedAt: string;
+}
+
 function App() {
   const [user, setUser] = useState<User | null>(null);
   const [guestMode, setGuestMode] = useState<boolean>(() => {
@@ -16,6 +24,7 @@ function App() {
   });
   const [checkingAuth, setCheckingAuth] = useState<boolean>(Boolean(supabase));
   const [activeTab, setActiveTab] = useState<AppTab>("home");
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const [profile, setProfile] = useState<UserProfileData>(() => {
     try {
@@ -43,6 +52,15 @@ function App() {
     }
   });
 
+  const [pantryItems, setPantryItems] = useState<PantryItem[]>(() => {
+    try {
+      const saved = localStorage.getItem("cestou_pantry");
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
   useEffect(() => {
     localStorage.setItem("cestou_profile", JSON.stringify(profile));
   }, [profile]);
@@ -54,6 +72,15 @@ function App() {
   useEffect(() => {
     localStorage.setItem("cestou_items", JSON.stringify(items));
   }, [items]);
+
+  useEffect(() => {
+    localStorage.setItem("cestou_pantry", JSON.stringify(pantryItems));
+  }, [pantryItems]);
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 4000);
+  };
 
   const syncProfileFromUser = (u: User | null) => {
     if (!u) return;
@@ -141,95 +168,160 @@ function App() {
     localStorage.removeItem("cestou_profile");
     localStorage.removeItem("cestou_budget");
     localStorage.removeItem("cestou_items");
+    localStorage.removeItem("cestou_pantry");
     localStorage.removeItem("cestou_guest");
     setUser(null);
     setGuestMode(false);
     setItems([]);
+    setPantryItems([]);
     setBudget(500);
     setProfile({ username: "usuario", fullName: "Usuário Cestou", avatarUrl: "" });
     setActiveTab("home");
   };
 
-  if (activeTab === "perfil") {
-    return (
-      <ProfileScreen
-        user={user}
-        profile={profile}
-        onUpdateProfile={setProfile}
-        onBackHome={() => setActiveTab("home")}
-        onLogout={handleLogout}
-        onAccountDeleted={handleAccountDeleted}
-      />
-    );
-  }
+  const handleFinishPurchase = (purchasedItems: ShoppingItem[], totalPaid: number) => {
+    // Soma os itens comprados ao estoque da Despensa
+    setPantryItems((prev) => {
+      const updated = [...prev];
+      for (const purchased of purchasedItems) {
+        const existingIndex = updated.findIndex(
+          (p) => p.name.trim().toLowerCase() === purchased.name.trim().toLowerCase()
+        );
+        if (existingIndex >= 0) {
+          updated[existingIndex] = {
+            ...updated[existingIndex],
+            qty: updated[existingIndex].qty + purchased.qty,
+            updatedAt: new Date().toISOString(),
+          };
+        } else {
+          updated.unshift({
+            id: Date.now().toString() + Math.random().toString(36).slice(2, 6),
+            name: purchased.name,
+            qty: purchased.qty,
+            unit: "un",
+            updatedAt: new Date().toISOString(),
+          });
+        }
+      }
+      return updated;
+    });
 
-  if (activeTab === "home") {
-    return (
-      <HomeDashboard
-        activeTab={activeTab}
-        onSelectTab={setActiveTab}
-        userName={firstName}
-        avatarUrl={profile.avatarUrl}
-        itensListaCount={items.length}
-      />
-    );
-  }
+    // Salva histórico resumido da compra
+    try {
+      const rawHist = localStorage.getItem("cestou_history");
+      const hist = rawHist ? JSON.parse(rawHist) : [];
+      hist.unshift({
+        id: Date.now().toString(),
+        date: new Date().toISOString(),
+        total: totalPaid,
+        count: purchasedItems.length,
+        items: purchasedItems,
+      });
+      localStorage.setItem("cestou_history", JSON.stringify(hist.slice(0, 30)));
+    } catch {}
 
-  if (activeTab === "compras") {
-    return (
-      <ComprasScreen
-        budget={budget}
-        onChangeBudget={setBudget}
-        items={items}
-        onChangeItems={setItems}
-        onBackHome={() => setActiveTab("home")}
-      />
-    );
-  }
+    // Remove da lista ativa apenas os itens que foram comprados
+    const purchasedIds = new Set(purchasedItems.map((i) => i.id));
+    setItems((prev) => prev.filter((i) => !purchasedIds.has(i.id)));
 
-  const titulos: Record<AppTab, string> = {
-    home: "Home",
-    perfil: "Meu Perfil",
-    compras: "Ir às Compras",
-    despensa: "Despensa",
-    compartilhada: "Compra em Conjunto",
-    cardapio: "Cardápio",
-    "cardapio-especial": "Cardápio Especial",
-    "custo-kg": "Custo por Kg",
-    "nota-fiscal": "Nota Fiscal",
+    showToast(`Compra finalizada! ${purchasedItems.length} item(ns) enviado(s) para a Despensa.`);
+    setActiveTab("home");
+  };
+
+  const renderMainView = () => {
+    if (activeTab === "perfil") {
+      return (
+        <ProfileScreen
+          user={user}
+          profile={profile}
+          onUpdateProfile={setProfile}
+          onBackHome={() => setActiveTab("home")}
+          onLogout={handleLogout}
+          onAccountDeleted={handleAccountDeleted}
+        />
+      );
+    }
+
+    if (activeTab === "home") {
+      return (
+        <HomeDashboard
+          activeTab={activeTab}
+          onSelectTab={setActiveTab}
+          userName={firstName}
+          avatarUrl={profile.avatarUrl}
+          itensListaCount={items.length}
+        />
+      );
+    }
+
+    if (activeTab === "compras") {
+      return (
+        <ComprasScreen
+          budget={budget}
+          onChangeBudget={setBudget}
+          items={items}
+          onChangeItems={setItems}
+          onFinishPurchase={handleFinishPurchase}
+          onBackHome={() => setActiveTab("home")}
+        />
+      );
+    }
+
+    const titulos: Record<AppTab, string> = {
+      home: "Home",
+      perfil: "Meu Perfil",
+      compras: "Ir às Compras",
+      despensa: "Despensa",
+      compartilhada: "Compra em Conjunto",
+      cardapio: "Cardápio",
+      "cardapio-especial": "Cardápio Especial",
+      "custo-kg": "Custo por Kg",
+      "nota-fiscal": "Nota Fiscal",
+    };
+
+    return (
+      <div className="min-h-screen bg-[#F8FAFC] text-[#1E293B] max-w-md mx-auto pb-20">
+        <header className="bg-white px-5 py-4 shadow-sm border-b border-slate-100 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <CestouLogo size={38} />
+            <h1 className="text-lg font-bold text-[#4169E1]">{titulos[activeTab]}</h1>
+          </div>
+          <button
+            onClick={() => setActiveTab("home")}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#EEF3FF] text-[#4169E1] text-xs font-bold"
+          >
+            <IconHome size={20} />
+            Voltar
+          </button>
+        </header>
+
+        <main className="p-6 text-center mt-10">
+          <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-xs">
+            <p className="text-base font-bold text-[#1E293B]">{titulos[activeTab]}</p>
+            <p className="text-sm text-[#64748B] mt-2">
+              Tela pronta para construirmos esta função passo a passo!
+            </p>
+            <button
+              onClick={() => setActiveTab("home")}
+              className="mt-5 w-full py-2.5 rounded-xl bg-[#4169E1] text-white text-sm font-bold"
+            >
+              Voltar para a Tela Inicial
+            </button>
+          </div>
+        </main>
+      </div>
+    );
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-[#1E293B] max-w-md mx-auto pb-20">
-      <header className="bg-white px-5 py-4 shadow-sm border-b border-slate-100 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <CestouLogo size={38} />
-          <h1 className="text-lg font-bold text-[#4169E1]">{titulos[activeTab]}</h1>
+    <>
+      {toastMessage && (
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-emerald-600 text-white text-xs font-bold px-4 py-2.5 rounded-full shadow-lg max-w-xs text-center">
+          {toastMessage}
         </div>
-        <button
-          onClick={() => setActiveTab("home")}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#EEF3FF] text-[#4169E1] text-xs font-bold"
-        >
-          <IconHome size={20} />
-          Voltar
-        </button>
-      </header>
-
-      <main className="p-6 text-center mt-10">
-        <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-xs">
-          <p className="text-base font-bold text-[#1E293B]">{titulos[activeTab]}</p>
-          <p className="text-sm text-[#64748B] mt-2">
-            Tela pronta para construirmos esta função passo a passo!
-          </p>
-          <button
-            onClick={() => setActiveTab("home")}
-            className="mt-5 w-full py-2.5 rounded-xl bg-[#4169E1] text-white text-sm font-bold"
-          >
-            Voltar para a Tela Inicial
-          </button>
-        </div>
-      </main>
-    </div>
+      )}
+      {renderMainView()}
+    </>
   );
 }
 
