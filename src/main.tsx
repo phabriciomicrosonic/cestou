@@ -1,14 +1,125 @@
-﻿import React, { useState } from "react";
+﻿import React, { useEffect, useState } from "react";
 import ReactDOM from "react-dom/client";
 import "./styles.css";
+import { supabase } from "./integrations/supabase/client";
+import { LoginScreen } from "./components/LoginScreen";
 import { HomeDashboard, type AppTab } from "./components/HomeDashboard";
+import { ComprasScreen, type ShoppingItem } from "./components/ComprasScreen";
 import { CestouLogo, IconHome } from "./components/CestouIcons";
+import type { User } from "@supabase/supabase-js";
 
 function App() {
+  const [user, setUser] = useState<User | null>(null);
+  const [guestMode, setGuestMode] = useState<boolean>(() => {
+    return localStorage.getItem("cestou_guest") === "true";
+  });
+  const [checkingAuth, setCheckingAuth] = useState<boolean>(Boolean(supabase));
   const [activeTab, setActiveTab] = useState<AppTab>("home");
 
+  const [budget, setBudget] = useState<number>(() => {
+    const saved = localStorage.getItem("cestou_budget");
+    return saved ? parseFloat(saved) : 500;
+  });
+
+  const [items, setItems] = useState<ShoppingItem[]>(() => {
+    try {
+      const saved = localStorage.getItem("cestou_items");
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    localStorage.setItem("cestou_budget", String(budget));
+  }, [budget]);
+
+  useEffect(() => {
+    localStorage.setItem("cestou_items", JSON.stringify(items));
+  }, [items]);
+
+  useEffect(() => {
+    if (!supabase) {
+      setCheckingAuth(false);
+      return;
+    }
+
+    supabase.auth.getSession().then(({ data }) => {
+      setUser(data.session?.user ?? null);
+      setCheckingAuth(false);
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null);
+      if (session?.user) {
+        setGuestMode(false);
+        localStorage.removeItem("cestou_guest");
+      }
+    });
+
+    return () => {
+      listener.subscription.unsubscribe();
+    };
+  }, []);
+
+  if (checkingAuth) {
+    return (
+      <div className="min-h-screen bg-[#F8FAFC] flex flex-col items-center justify-center gap-3">
+        <CestouLogo size={64} />
+        <p className="text-sm font-semibold text-[#4169E1]">Carregando Cestou...</p>
+      </div>
+    );
+  }
+
+  if (!user && !guestMode) {
+    return (
+      <LoginScreen
+        onContinueOffline={() => {
+          localStorage.setItem("cestou_guest", "true");
+          setGuestMode(true);
+        }}
+      />
+    );
+  }
+
+  const displayName =
+    user?.user_metadata?.full_name?.split(" ")[0] ||
+    user?.email?.split("@")[0] ||
+    "Fabricio";
+
+  const handleAuthAction = async () => {
+    if (user && supabase) {
+      await supabase.auth.signOut();
+      setUser(null);
+    }
+    localStorage.removeItem("cestou_guest");
+    setGuestMode(false);
+    setActiveTab("home");
+  };
+
   if (activeTab === "home") {
-    return <HomeDashboard activeTab={activeTab} onSelectTab={setActiveTab} />;
+    return (
+      <HomeDashboard
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        userName={displayName}
+        isGuest={!user}
+        onAuthAction={handleAuthAction}
+        itensListaCount={items.length}
+      />
+    );
+  }
+
+  if (activeTab === "compras") {
+    return (
+      <ComprasScreen
+        budget={budget}
+        onChangeBudget={setBudget}
+        items={items}
+        onChangeItems={setItems}
+        onBackHome={() => setActiveTab("home")}
+      />
+    );
   }
 
   const titulos: Record<AppTab, string> = {
@@ -33,7 +144,7 @@ function App() {
           onClick={() => setActiveTab("home")}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#EEF3FF] text-[#4169E1] text-xs font-bold"
         >
-          <IconHome size={22} />
+          <IconHome size={20} />
           Voltar
         </button>
       </header>
