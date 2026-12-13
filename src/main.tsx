@@ -5,6 +5,7 @@ import { supabase } from "./integrations/supabase/client";
 import { LoginScreen } from "./components/LoginScreen";
 import { HomeDashboard, type AppTab } from "./components/HomeDashboard";
 import { ComprasScreen, type ShoppingItem } from "./components/ComprasScreen";
+import { CustoKgScreen } from "./components/CustoKgScreen";
 import { ProfileScreen, type UserProfileData } from "./components/ProfileScreen";
 import { CestouLogo, IconHome } from "./components/CestouIcons";
 import type { User } from "@supabase/supabase-js";
@@ -267,6 +268,26 @@ function App() {
       );
     }
 
+    if (activeTab === "custo-kg") {
+      return (
+        <CustoKgScreen
+          onAddProductToList={(prodName, prodPrice) => {
+            setItems((prev) => [
+              {
+                id: Date.now().toString(),
+                name: prodName,
+                qty: 1,
+                price: prodPrice,
+                checked: false,
+              },
+              ...prev,
+            ]);
+          }}
+          onBackHome={() => setActiveTab("home")}
+        />
+      );
+    }
+
     const titulos: Record<AppTab, string> = {
       home: "Home",
       perfil: "Meu Perfil",
@@ -330,3 +351,4 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
     <App />
   </React.StrictMode>
 );
+
