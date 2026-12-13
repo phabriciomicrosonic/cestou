@@ -606,7 +606,106 @@ export const FeedAndCreateScreen: React.FC<FeedAndCreateScreenProps> = ({
             const isCensored = Boolean(censoredMap[rec.id]) && !revealedMap[rec.id];
 
             return (
-              <article
+              {feedFilter === "minhas" ? (
+                <article
+                  key={rec.id}
+                  className="bg-white rounded-3xl border border-slate-100 shadow-2xs p-3.5 flex items-center gap-3.5"
+                >
+                  {rec.image_url ? (
+                    <img
+                      src={rec.image_url}
+                      alt={rec.title}
+                      onClick={() => openRecipeModal(rec)}
+                      className={`w-20 h-20 rounded-2xl object-cover shrink-0 cursor-pointer border border-slate-100 transition ${
+                        isCensored ? "blur-xl" : ""
+                      }`}
+                    />
+                  ) : (
+                    <div
+                      onClick={() => openRecipeModal(rec)}
+                      className="w-20 h-20 rounded-2xl bg-[#EEF3FF] text-[#4169E1] font-extrabold text-lg flex items-center justify-center shrink-0 cursor-pointer"
+                    >
+                      {authorInitial}
+                    </div>
+                  )}
+
+                  <div className="flex-1 min-w-0 space-y-1.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div onClick={() => openRecipeModal(rec)} className="min-w-0 cursor-pointer">
+                        <p className="text-[10px] text-[#64748B] uppercase font-bold truncate">
+                          {rec.meal_type || "receita"}
+                          {rec.is_public === false ? " • Privada" : " • Pública"}
+                        </p>
+                        <h2 className="text-sm font-extrabold text-[#1E293B] truncate hover:text-[#4169E1] transition">
+                          {rec.title}
+                        </h2>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0 relative">
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleFavorite(rec.id)}
+                          className={`px-2 py-1 rounded-xl text-xs font-bold border transition ${
+                            isFav
+                              ? "bg-amber-50 border-amber-200 text-amber-600"
+                              : "bg-white border-slate-200 text-[#64748B]"
+                          }`}
+                        >
+                          {isFav ? "★" : "☆"}
+                        </button>
+
+                        {mine && (
+                          <div className="relative">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setOpenMenuRecipeId((prev) => (prev === rec.id ? null : rec.id))
+                              }
+                              title="Opções da receita"
+                              className="px-2 py-1 rounded-xl border border-slate-200 text-xs font-extrabold text-[#1E293B] hover:bg-slate-50"
+                            >
+                              ⋮
+                            </button>
+
+                            {openMenuRecipeId === rec.id && (
+                              <div className="absolute right-0 mt-1 w-32 bg-white rounded-2xl border border-slate-200 shadow-lg py-1 z-20">
+                                <button
+                                  type="button"
+                                  onClick={() => openEditModal(rec)}
+                                  className="w-full text-left px-3 py-2 text-xs font-bold text-[#1E293B] hover:bg-slate-50"
+                                >
+                                  Editar
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDeleteRecipe(rec)}
+                                  className="w-full text-left px-3 py-2 text-xs font-bold text-red-600 hover:bg-red-50"
+                                >
+                                  Excluir
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-[#64748B] truncate">
+                        Toque para abrir ingredientes e preparo
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => openRecipeModal(rec)}
+                        className="px-3 py-1 rounded-xl bg-[#4169E1] hover:bg-blue-700 text-white text-xs font-bold shrink-0 transition"
+                      >
+                        Fazer agora
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              ) : (
+                <article
                 key={rec.id}
                 className="bg-white rounded-3xl border border-slate-100 shadow-2xs overflow-hidden"
               >
@@ -771,6 +870,7 @@ export const FeedAndCreateScreen: React.FC<FeedAndCreateScreenProps> = ({
                   )}
                 </div>
               </article>
+              )}
             );
           })}
         </div>
@@ -1064,6 +1164,7 @@ export const FeedAndCreateScreen: React.FC<FeedAndCreateScreenProps> = ({
     </div>
   );
 };
+
 
 
 
