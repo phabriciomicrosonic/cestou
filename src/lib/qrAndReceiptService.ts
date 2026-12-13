@@ -29,13 +29,8 @@ export interface ListComparisonEntry {
   receiptPrice?: number;
 }
 
-export function decodeQrFromImageData(imageData: ImageData): QrScanResult | null {
-  const code = jsQR(imageData.data, imageData.width, imageData.height, {
-    inversionAttempts: "dontInvert",
-  });
-  if (!code?.data) return null;
-
-  const rawValue = code.data.trim();
+function parseQrText(raw: string): QrScanResult {
+  const rawValue = raw.trim();
   const digitsOnly = rawValue.replace(/\D/g, "");
   const keyMatch = digitsOnly.match(/\d{44}/);
   const isFiscalQr =
@@ -49,7 +44,29 @@ export function decodeQrFromImageData(imageData: ImageData): QrScanResult | null
   };
 }
 
+export function decodeQrFromImageData(imageData: ImageData): QrScanResult | null {
+  const code = jsQR(imageData.data, imageData.width, imageData.height, {
+    inversionAttempts: "attemptBoth",
+  });
+  if (!code?.data) return null;
+  return parseQrText(code.data);
+}
+
 export async function scanQrFromFile(file: File): Promise<QrScanResult | null> {
+  // 1. Tenta BarcodeDetector nativo do navegador (Chrome/Android/Edge) se disponivel
+  if (typeof window !== "undefined" && "BarcodeDetector" in window) {
+    try {
+      const bitmap = await createImageBitmap(file);
+      const detector = new (window as any).BarcodeDetector({ formats: ["qr_code"] });
+      const barcodes = await detector.detect(bitmap);
+      if (Array.isArray(barcodes) && barcodes.length > 0 && barcodes[0]?.rawValue) {
+        return parseQrText(String(barcodes[0].rawValue));
+      }
+    } catch {
+      // Segue para decodificacao via canvas + jsQR
+    }
+  }
+
   const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result || ""));
@@ -64,17 +81,36 @@ export async function scanQrFromFile(file: File): Promise<QrScanResult | null> {
     el.src = dataUrl;
   });
 
-  const canvas = document.createElement("canvas");
-  const maxDim = 1024;
-  const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-  canvas.width = Math.max(1, Math.round(img.width * scale));
-  canvas.height = Math.max(1, Math.round(img.height * scale));
+  // 2. Testa em alta resolucao (2200px) e em recorte central/inferior (onde fica o QR da nota)
+  const attempts: { sx: number; sy: number; sw: number; sh: number; maxDim: number }[] = [
+    { sx: 0, sy: 0, sw: img.width, sh: img.height, maxDim: 2200 },
+    { sx: 0, sy: 0, sw: img.width, sh: img.height, maxDim: 1400 },
+    {
+      sx: Math.floor(img.width * 0.15),
+      sy: Math.floor(img.height * 0.25),
+      sw: Math.floor(img.width * 0.7),
+      sh: Math.floor(img.height * 0.75),
+      maxDim: 1600,
+    },
+  ];
 
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return null;
-  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  return decodeQrFromImageData(imageData);
+  for (const att of attempts) {
+    const canvas = document.createElement("canvas");
+    const scale = Math.min(1, att.maxDim / Math.max(att.sw, att.sh));
+    canvas.width = Math.max(1, Math.round(att.sw * scale));
+    canvas.height = Math.max(1, Math.round(att.sh * scale));
+
+    const ctx = canvas.getContext("2d");
+    if (!ctx) continue;
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(img, att.sx, att.sy, att.sw, att.sh, 0, 0, canvas.width, canvas.height);
+
+    const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const decoded = decodeQrFromImageData(imageData);
+    if (decoded) return decoded;
+  }
+
+  return null;
 }
 
 const NOISE_PATTERNS = [
