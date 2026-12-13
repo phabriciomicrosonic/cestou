@@ -177,6 +177,23 @@ export async function sendFriendRequest(params: {
 
   const combineLists = params.relationType === "household";
 
+  const { data: existingPair } = await supabase
+    .from("friendships" as any)
+    .select("id, status, requester_id, addressee_id")
+    .or(
+      `and(requester_id.eq.${params.requesterId},addressee_id.eq.${params.targetUser.id}),and(requester_id.eq.${params.targetUser.id},addressee_id.eq.${params.requesterId})`
+    )
+    .neq("status", "declined")
+    .limit(1);
+
+  if (existingPair && existingPair.length > 0) {
+    const row = existingPair[0] as any;
+    if (row.status === "accepted") {
+      return { ok: false, message: "Vocês já são amigos no Cestou!" };
+    }
+    return { ok: false, message: "Já existe uma solicitação pendente entre vocês." };
+  }
+
   const { error } = await supabase.from("friendships" as any).insert({
     requester_id: params.requesterId,
     addressee_id: params.targetUser.id,
@@ -189,7 +206,10 @@ export async function sendFriendRequest(params: {
     if (error.code === "23505") {
       return { ok: false, message: "Já existe uma solicitação ou amizade com esse usuário." };
     }
-    return { ok: false, message: "Não foi possível enviar a solicitação." };
+    return {
+      ok: false,
+      message: `Não foi possível enviar a solicitação: ${error.message || error.code || "erro desconhecido"}`,
+    };
   }
 
   await sendAppNotification({
@@ -253,3 +273,4 @@ export function generateRoomCode(): string {
   const digits = Math.floor(100 + Math.random() * 900);
   return `CESTOU-${digits}`;
 }
+
