@@ -140,3 +140,8 @@ export function getCategoryById(id?: string): ProductCategory {
     SUPERMARKET_CATEGORIES.find((c) => c.id === "mercearia")!
   );
 }
+
+export function getCategoryLabel(categoryId?: string): string {
+  const found = SUPERMARKET_CATEGORIES.find((c) => c.id === categoryId);
+  return found ? found.label : "Mercearia";
+}

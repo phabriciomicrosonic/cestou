@@ -5,7 +5,14 @@ import {
   IconCustoKg,
   IconHome,
 } from "./CestouIcons";
-import { extractProductFromPhoto } from "@/lib/photoOcr";
+import { extractSmartProductData } from "@/lib/photoAiExtractor";
+import {
+  cleanReceiptText,
+  compareReceiptWithShoppingList,
+  scanQrFromFile,
+  type ListComparisonEntry,
+  type QrScanResult,
+} from "@/lib/qrAndReceiptService";
 import {
   SUPERMARKET_CATEGORIES,
   detectCategoryByName,
@@ -72,7 +79,15 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
   const [photoNotice, setPhotoNotice] = useState<string | null>(null);
   const [selectedFilterCat, setSelectedFilterCat] = useState<string>("all");
 
-  // Modal rápido de Custo por Kg dentro de Ir às Compras
+  // Modal de Conferencia da Lista por QR Code / Cupom Fiscal
+  const [showAuditModal, setShowAuditModal] = useState(false);
+  const [qrScanResult, setQrScanResult] = useState<QrScanResult | null>(null);
+  const [receiptRawInput, setReceiptRawInput] = useState("");
+  const [auditEntries, setAuditEntries] = useState<ListComparisonEntry[]>([]);
+  const [auditFeedback, setAuditFeedback] = useState<string | null>(null);
+  const [scanningQr, setScanningQr] = useState(false);
+
+  // Modal rapido de Custo por Kg dentro de Ir as Compras
   const [showKgModal, setShowKgModal] = useState(false);
   const [kgUnit, setKgUnit] = useState<"g" | "kg" | "ml" | "L">("g");
   const [prodAName, setProdAName] = useState("Opção A");
@@ -82,7 +97,7 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
   const [prodBWeight, setProdBWeight] = useState("");
   const [prodBPrice, setProdBPrice] = useState("");
 
-  // Confirmação de finalizar compra
+  // Confirmacao de finalizar compra
   const [showFinishConfirm, setShowFinishConfirm] = useState(false);
 
   // Estado da Compra em Conjunto
@@ -102,6 +117,7 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
   const [pendingSyncCount, setPendingSyncCount] = useState<number>(0);
 
   const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const qrFileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
@@ -114,7 +130,6 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
     };
   }, []);
 
-  // Carrega amigos aceitos e verifica se existe sessão ativa no Supabase
   useEffect(() => {
     if (!user || !supabase) return;
 
@@ -142,7 +157,6 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
       });
   }, [user?.id]);
 
-  // Se veio direto da aba Amigos clicando em "Iniciar Compra com @amigo"
   useEffect(() => {
     if (initialSharedIntent) {
       setSelectedFriendId(initialSharedIntent.friend.id);
@@ -152,7 +166,6 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
     }
   }, [initialSharedIntent]);
 
-  // Carrega e assina Realtime da sessão ativa
   useEffect(() => {
     if (!activeSession || !supabase) return;
 
@@ -207,7 +220,6 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
     };
   }, [activeSession?.id]);
 
-  // Determina se estamos operando na sessão compartilhada ou na lista pessoal local
   const isSharedActive = Boolean(activeSession);
   const isGuestHelper =
     Boolean(activeSession) &&
@@ -274,30 +286,171 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
     setPhotoNotice(null);
 
     try {
-      const extracted = await extractProductFromPhoto(file);
+      const extracted = await extractSmartProductData(file);
       setPhotoPreview(extracted.previewUrl);
-      if (extracted.name && !name.trim()) {
+      if (extracted.name) {
         setName(extracted.name);
         if (!manualCategory) {
-          setCategory(detectCategoryByName(extracted.name));
+          setCategory(extracted.category || detectCategoryByName(extracted.name));
         }
       }
       if (extracted.price) setPrice(extracted.price);
 
       if (extracted.name || extracted.price) {
-        setPhotoNotice("Dados lidos da foto! Confira nome, corredor e preço antes de incluir.");
+        setPhotoNotice(
+          extracted.source === "ai"
+            ? "Dados essenciais extraídos com IA! Confira nome, corredor e preço."
+            : "Dados extraídos da foto! Confira nome, corredor e preço antes de incluir."
+        );
       } else {
         setPhotoNotice("Foto anexada! Preencha os dados abaixo.");
       }
     } catch {
-      setPhotoNotice("Não foi possível ler o texto da foto, mas você pode preencher manualmente.");
+      setPhotoNotice("Não foi possível ler a foto, mas você pode preencher manualmente.");
     } finally {
       setReadingPhoto(false);
       if (photoInputRef.current) photoInputRef.current.value = "";
     }
   };
 
-  // Criar nova sessão de Compra em Conjunto
+  // Escanear QR Code de Cupom Fiscal / Produto
+  const handleQrFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setScanningQr(true);
+    setAuditFeedback(null);
+
+    try {
+      const decoded = await scanQrFromFile(file);
+      if (decoded) {
+        setQrScanResult(decoded);
+        setAuditFeedback(
+          decoded.isFiscalQr
+            ? "QR Code fiscal lido! Cole as linhas do cupom abaixo para cruzar com sua lista."
+            : "QR Code lido! Se quiser conferir itens do cupom, cole o texto abaixo."
+        );
+      } else {
+        setAuditFeedback(
+          "Nenhum QR Code detectado na imagem. Você pode colar os itens do cupom diretamente abaixo."
+        );
+      }
+    } catch {
+      setAuditFeedback("Erro ao ler o arquivo de QR Code.");
+    } finally {
+      setScanningQr(false);
+      if (qrFileInputRef.current) qrFileInputRef.current.value = "";
+    }
+  };
+
+  const handleRunListComparison = () => {
+    const cleaned = cleanReceiptText(receiptRawInput);
+    if (cleaned.length === 0) {
+      setAuditFeedback(
+        "Nenhum item válido identificado. Cole linhas com produto e valor (ex: Arroz 5kg 24,90)."
+      );
+      return;
+    }
+    const entries = compareReceiptWithShoppingList(cleaned, effectiveItems);
+    setAuditEntries(entries);
+    setAuditFeedback(
+      `${cleaned.length} item(ns) extraído(s) do cupom e cruzados com sua lista.`
+    );
+  };
+
+  // Corrigir item na lista selecionada a partir da conferencia
+  const handleApplyComparisonFix = async (entry: ListComparisonEntry) => {
+    if (isSharedActive && activeSession && supabase) {
+      if (entry.listItemId && entry.status === "price_or_qty_diff") {
+        const nextQty = entry.receiptQty ?? entry.listQty ?? 1;
+        const nextPrice = entry.receiptPrice ?? entry.listPrice ?? 0;
+        setSharedItems((prev) =>
+          prev.map((si) =>
+            si.id === entry.listItemId
+              ? { ...si, qty: nextQty, price: nextPrice, checked: true, checked_by_username: currentUsername }
+              : si
+          )
+        );
+        await supabase
+          .from("shared_session_items" as any)
+          .update({
+            qty: nextQty,
+            price: nextPrice,
+            checked: true,
+            checked_by_username: currentUsername,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", entry.listItemId);
+      } else if (entry.listItemId && entry.status === "matched") {
+        setSharedItems((prev) =>
+          prev.map((si) =>
+            si.id === entry.listItemId
+              ? { ...si, checked: true, checked_by_username: currentUsername }
+              : si
+          )
+        );
+        await supabase
+          .from("shared_session_items" as any)
+          .update({
+            checked: true,
+            checked_by_username: currentUsername,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", entry.listItemId);
+      } else if (entry.status === "extra_in_receipt") {
+        await supabase.from("shared_session_items" as any).insert({
+          session_id: activeSession.id,
+          name: entry.name,
+          category: entry.category,
+          qty: entry.receiptQty || 1,
+          price: entry.receiptPrice || 0,
+          checked: true,
+          added_by_user_id: user?.id || null,
+          added_by_username: currentUsername,
+          checked_by_username: currentUsername,
+        });
+      } else if (entry.listItemId && entry.status === "missing_in_receipt") {
+        setSharedItems((prev) => prev.filter((si) => si.id !== entry.listItemId));
+        await supabase.from("shared_session_items" as any).delete().eq("id", entry.listItemId);
+      }
+    } else {
+      if (entry.listItemId && entry.status === "price_or_qty_diff") {
+        onChangeItems(
+          items.map((it) =>
+            it.id === entry.listItemId
+              ? {
+                  ...it,
+                  qty: entry.receiptQty ?? it.qty,
+                  price: entry.receiptPrice ?? it.price,
+                  checked: true,
+                }
+              : it
+          )
+        );
+      } else if (entry.listItemId && entry.status === "matched") {
+        onChangeItems(
+          items.map((it) => (it.id === entry.listItemId ? { ...it, checked: true } : it))
+        );
+      } else if (entry.status === "extra_in_receipt") {
+        onChangeItems([
+          {
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            name: entry.name,
+            qty: entry.receiptQty || 1,
+            price: entry.receiptPrice || 0,
+            checked: true,
+            category: entry.category,
+          },
+          ...items,
+        ]);
+      } else if (entry.listItemId && entry.status === "missing_in_receipt") {
+        onChangeItems(items.filter((it) => it.id !== entry.listItemId));
+      }
+    }
+
+    setAuditEntries((prev) => prev.filter((e) => e.id !== entry.id));
+    setAuditFeedback(`Lista atualizada para "${entry.name}".`);
+  };
+
   const handleCreateSharedSession = async () => {
     if (!user || !supabase) {
       setSharedError("Entre com sua conta para usar a Compra em Conjunto.");
@@ -329,7 +482,6 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
       return;
     }
 
-    // Copia os itens atuais da lista do anfitrião para a sessão compartilhada
     if (items.length > 0) {
       const rowsToInsert = items.map((it) => ({
         session_id: (sessionData as any).id,
@@ -364,7 +516,6 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
     setShowSharedModal(false);
   };
 
-  // Entrar em uma sala existente por código (ex.: CESTOU-482)
   const handleJoinByCode = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !supabase) {
@@ -399,8 +550,6 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
       session.guest_id = user.id;
     }
 
-    // Se o modo for 'combined' (moram juntos), envia os itens da lista do convidado para a sala combinada
-    // Se o modo for 'helper' (ajudante), NÃO mexe nem mistura a lista pessoal do convidado!
     if (session.mode === "combined" && session.host_id !== user.id && items.length > 0) {
       const guestRows = items.map((it) => ({
         session_id: session.id,
@@ -615,7 +764,6 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
           </button>
         </div>
 
-        {/* Faixa de status da Compra em Conjunto quando ativa */}
         {isSharedActive && activeSession && (
           <div className="mt-3 p-3 rounded-2xl bg-[#EEF3FF] border border-[#4169E1]/30 space-y-1.5">
             <div className="flex items-center justify-between">
@@ -648,7 +796,7 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
           </div>
         )}
 
-        {/* Cartão de Pré-orçamento */}
+        {/* Cartao de Pre-orcamento */}
         <div
           className={`mt-4 rounded-2xl p-4 text-white shadow-sm transition-colors ${
             estourou ? "bg-red-600" : "bg-[#4169E1]"
@@ -716,30 +864,40 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
           )}
         </div>
 
-        {/* Atalhos internos: Custo por Kg + Compra em Conjunto */}
-        <div className="mt-3 grid grid-cols-2 gap-2">
+        {/* Atalhos internos: Custo por Kg + Compra em Conjunto + Conferir Cupom/QR */}
+        <div className="mt-3 grid grid-cols-3 gap-1.5">
           <button
             type="button"
             onClick={() => setShowKgModal(true)}
-            className="py-2 px-2.5 rounded-xl bg-[#EEF3FF] hover:bg-[#E0E9FF] text-[#4169E1] font-bold text-[11px] flex items-center justify-center gap-1.5 transition"
+            className="py-2 px-2 rounded-xl bg-[#EEF3FF] hover:bg-[#E0E9FF] text-[#4169E1] font-bold text-[10px] flex items-center justify-center gap-1 transition"
           >
-            <IconCustoKg size={22} />
-            Custo por Kg
+            <IconCustoKg size={20} />
+            Custo/Kg
           </button>
 
           <button
             type="button"
             onClick={() => setShowSharedModal(true)}
-            className="py-2 px-2.5 rounded-xl bg-[#EEF3FF] hover:bg-[#E0E9FF] text-[#4169E1] font-bold text-[11px] flex items-center justify-center gap-1.5 transition"
+            className="py-2 px-2 rounded-xl bg-[#EEF3FF] hover:bg-[#E0E9FF] text-[#4169E1] font-bold text-[10px] flex items-center justify-center gap-1 transition"
           >
-            <IconCompraCompartilhada size={22} />
-            {isSharedActive ? `Sala ${activeSession?.room_code}` : "Compra em Conjunto"}
+            <IconCompraCompartilhada size={20} />
+            {isSharedActive ? activeSession?.room_code : "Em Conjunto"}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setAuditFeedback(null);
+              setShowAuditModal(true);
+            }}
+            className="py-2 px-2 rounded-xl bg-[#EEF3FF] hover:bg-[#E0E9FF] text-[#4169E1] font-bold text-[10px] flex items-center justify-center gap-1 transition"
+          >
+            QR / Cupom
           </button>
         </div>
       </header>
 
       <main className="px-5 mt-5 space-y-4">
-        {/* Formulário para incluir produto */}
         <form
           onSubmit={handleAddItem}
           className="bg-white p-4 rounded-2xl border border-slate-100 shadow-xs space-y-2.5"
@@ -754,7 +912,7 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
               disabled={readingPhoto}
               className="px-2.5 py-1 rounded-lg bg-[#EEF3FF] hover:bg-[#E0E9FF] text-[#4169E1] text-[11px] font-bold flex items-center gap-1.5 transition disabled:opacity-60"
             >
-              {readingPhoto ? "Lendo foto..." : "Importar por foto"}
+              {readingPhoto ? "Analisando..." : "Foto / Etiqueta"}
             </button>
             <input
               ref={photoInputRef}
@@ -844,7 +1002,6 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
           </div>
         </form>
 
-        {/* Filtro rápido por corredor */}
         {effectiveItems.length > 0 && (
           <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
             <button
@@ -877,11 +1034,10 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
           </div>
         )}
 
-        {/* Lista agrupada por corredor do supermercado */}
         <div className="space-y-4">
           {effectiveItems.length === 0 ? (
             <div className="bg-white p-6 rounded-2xl border border-slate-100 text-center text-sm text-[#64748B]">
-              Sua lista está vazia. Adicione itens acima ou importe por foto!
+              Sua lista está vazia. Adicione itens acima ou tire foto de um produto/etiqueta!
             </div>
           ) : (
             groupedCategories.map(({ category: cat, items: catItems }) => (
@@ -960,7 +1116,144 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
         </div>
       </main>
 
-      {/* Barra flutuante para Finalizar Compra (qualquer participante pode finalizar) */}
+      {/* Modal de Conferencia da Lista Selecionada por QR Code / Cupom */}
+      {showAuditModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-30">
+          <div className="bg-white rounded-3xl p-5 max-w-sm w-full space-y-3.5 shadow-xl max-h-[88vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-extrabold text-[#4169E1]">
+                Conferir Lista com Cupom / QR
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowAuditModal(false)}
+                className="text-xs font-bold text-slate-400 px-2 py-1"
+              >
+                ✕
+              </button>
+            </div>
+
+            <p className="text-[11px] text-[#64748B] leading-snug">
+              Leia o QR Code do cupom fiscal ou cole as linhas de itens para conferir o que bate
+              com a lista selecionada e corrigir diferenças.
+            </p>
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => qrFileInputRef.current?.click()}
+                disabled={scanningQr}
+                className="flex-1 py-2 px-3 rounded-xl bg-[#EEF3FF] text-[#4169E1] text-xs font-bold"
+              >
+                {scanningQr ? "Lendo QR..." : "Escanear QR Code"}
+              </button>
+              <input
+                ref={qrFileInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={handleQrFileChange}
+                className="hidden"
+              />
+            </div>
+
+            {qrScanResult && (
+              <div className="p-2.5 rounded-xl bg-[#F8FAFC] border border-slate-200 text-[10px] break-all">
+                <p className="font-bold text-[#4169E1]">
+                  {qrScanResult.isFiscalQr ? "QR Code Fiscal detectado" : "QR Code lido"}
+                </p>
+                <p className="text-[#64748B] mt-0.5">{qrScanResult.rawValue}</p>
+              </div>
+            )}
+
+            <textarea
+              rows={4}
+              value={receiptRawInput}
+              onChange={(e) => setReceiptRawInput(e.target.value)}
+              placeholder={"Cole as linhas do cupom, ex:\nArroz 5kg 24,90\nLeite 1L 4,79"}
+              className="w-full rounded-xl border border-slate-200 p-2.5 text-xs focus:outline-none focus:border-[#4169E1]"
+            />
+
+            <button
+              type="button"
+              onClick={handleRunListComparison}
+              className="w-full py-2.5 rounded-xl bg-[#4169E1] text-white text-xs font-bold"
+            >
+              Cruzar com a lista selecionada
+            </button>
+
+            {auditFeedback && (
+              <p className="text-[11px] font-bold text-[#4169E1] bg-[#EEF3FF] px-3 py-2 rounded-xl">
+                {auditFeedback}
+              </p>
+            )}
+
+            {auditEntries.length > 0 && (
+              <div className="space-y-2 pt-1">
+                {auditEntries.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className="p-3 rounded-2xl border border-slate-200 bg-[#F8FAFC] space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-extrabold text-[#1E293B]">{entry.name}</span>
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                          entry.status === "matched"
+                            ? "bg-emerald-100 text-emerald-700"
+                            : entry.status === "price_or_qty_diff"
+                            ? "bg-amber-100 text-amber-800"
+                            : entry.status === "extra_in_receipt"
+                            ? "bg-blue-100 text-[#4169E1]"
+                            : "bg-red-100 text-red-700"
+                        }`}
+                      >
+                        {entry.status === "matched"
+                          ? "Bateu"
+                          : entry.status === "price_or_qty_diff"
+                          ? "Divergência"
+                          : entry.status === "extra_in_receipt"
+                          ? "Extra no cupom"
+                          : "Não veio no cupom"}
+                      </span>
+                    </div>
+
+                    <p className="text-[11px] text-[#64748B]">
+                      {entry.status === "price_or_qty_diff" &&
+                        `Lista: ${entry.listQty}x ${formatMoney(
+                          entry.listPrice || 0
+                        )} → Cupom: ${entry.receiptQty}x ${formatMoney(entry.receiptPrice || 0)}`}
+                      {entry.status === "matched" &&
+                        `Confirmado (${entry.receiptQty}x ${formatMoney(entry.receiptPrice || 0)})`}
+                      {entry.status === "extra_in_receipt" &&
+                        `Comprado fora da lista: ${entry.receiptQty}x ${formatMoney(
+                          entry.receiptPrice || 0
+                        )}`}
+                      {entry.status === "missing_in_receipt" &&
+                        "Item estava na lista, mas não apareceu no cupom."}
+                    </p>
+
+                    <button
+                      type="button"
+                      onClick={() => handleApplyComparisonFix(entry)}
+                      className="w-full py-1.5 rounded-xl bg-emerald-600 text-white text-[11px] font-bold"
+                    >
+                      {entry.status === "price_or_qty_diff"
+                        ? "Atualizar preço/qtd e marcar"
+                        : entry.status === "matched"
+                        ? "Marcar como conferido"
+                        : entry.status === "extra_in_receipt"
+                        ? "Incluir na lista como comprado"
+                        : "Remover item da lista"}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {checkedItems.length > 0 && (
         <div className="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-white border-t border-slate-200 p-4 z-20 shadow-lg">
           <button
@@ -974,7 +1267,6 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
         </div>
       )}
 
-      {/* Modal de Compra em Conjunto */}
       {showSharedModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-30">
           <div className="bg-white rounded-3xl p-5 max-w-sm w-full space-y-4 shadow-xl max-h-[88vh] overflow-y-auto">
@@ -1037,7 +1329,6 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
               </div>
             ) : (
               <div className="space-y-4">
-                {/* Iniciar nova sessão */}
                 <div className="p-3.5 rounded-2xl border border-slate-200 space-y-3">
                   <p className="text-xs font-extrabold text-[#1E293B]">
                     1. Iniciar compra compartilhada agora
@@ -1116,7 +1407,6 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
                   </button>
                 </div>
 
-                {/* Entrar com código de sala */}
                 <form
                   onSubmit={handleJoinByCode}
                   className="p-3.5 rounded-2xl border border-slate-200 space-y-2.5"
@@ -1147,7 +1437,6 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
         </div>
       )}
 
-      {/* Modal de Confirmação de Finalizar Compra */}
       {showFinishConfirm && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-5 z-30">
           <div className="bg-white rounded-3xl p-6 max-w-sm w-full space-y-4 shadow-xl">
@@ -1178,7 +1467,6 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
         </div>
       )}
 
-      {/* Modal de Atalho Rápido: Comparar Custo por Kg / L */}
       {showKgModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-30">
           <div className="bg-white rounded-3xl p-5 max-w-sm w-full space-y-3.5 shadow-xl">

@@ -1,26 +1,44 @@
 ﻿import React, { useRef, useState } from "react";
-import { CestouLogo, IconHome, IconNotaFiscal } from "./CestouIcons";
+import { CestouLogo, IconHome } from "./CestouIcons";
+import {
+  cleanReceiptText,
+  scanQrFromFile,
+  type CleanedReceiptItem,
+} from "@/lib/qrAndReceiptService";
 import {
   SUPERMARKET_CATEGORIES,
   detectCategoryByName,
+  getCategoryLabel,
 } from "@/lib/categories";
-import Tesseract from "tesseract.js";
 
 export interface PantryItem {
   id: string;
   name: string;
   qty: number;
   unit: string;
-  category?: string;
+  category: string;
   updatedAt: string;
 }
 
 interface DespensaScreenProps {
   pantryItems: PantryItem[];
   onChangePantry: (items: PantryItem[]) => void;
-  onSendToShoppingList: (name: string, category?: string) => void;
+  onSendToShoppingList: (prodName: string, prodCategory?: string) => void;
   onBackHome: () => void;
 }
+
+const STORAGE_TIPS: Record<string, string> = {
+  hortifruti: "Folhosos lavados e secos em pote; frutas maduras na geladeira.",
+  acougue: "Manter refrigerado entre 0°C e 4°C ou congelar por porções.",
+  laticinios: "Guardar na prateleira central da geladeira (evite a porta).",
+  padaria: "Pães em saco fechado ou pote hermético; não deixe ao sol.",
+  mercearia: "Local seco, fresco e ao abrigo de luz e umidade.",
+  bebidas: "Conservar em local fresco; refrigerar após abrir.",
+  limpeza: "Manter longe de alimentos e fora do alcance de crianças/pets.",
+  higiene: "Guardar em local seco e arejado, longe da umidade excessiva.",
+  congelados: "Manter no freezer a -18°C ou mais frio sem quebrar a cadeia de frio.",
+  outros: "Armazenar conforme orientação do fabricante na embalagem.",
+};
 
 export const DespensaScreen: React.FC<DespensaScreenProps> = ({
   pantryItems,
@@ -33,77 +51,79 @@ export const DespensaScreen: React.FC<DespensaScreenProps> = ({
   const [unit, setUnit] = useState("un");
   const [category, setCategory] = useState("mercearia");
   const [manualCategory, setManualCategory] = useState(false);
-  const [selectedFilterCat, setSelectedFilterCat] = useState<string>("all");
-  const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+  const [selectedFilter, setSelectedFilter] = useState<string>("all");
+  const [sentNotice, setSentNotice] = useState<string | null>(null);
 
-  // Modal de Nota Fiscal integrado dentro da Despensa
   const [showReceiptModal, setShowReceiptModal] = useState(false);
   const [receiptText, setReceiptText] = useState("");
-  const [readingReceipt, setReadingReceipt] = useState(false);
-  const [parsedReceiptItems, setParsedReceiptItems] = useState<
-    { id: string; name: string; qty: number; category: string; selected: boolean }[]
-  >([]);
-  const receiptFileRef = useRef<HTMLInputElement | null>(null);
+  const [qrSummary, setQrSummary] = useState<string | null>(null);
+  const [previewItems, setPreviewItems] = useState<CleanedReceiptItem[]>([]);
 
-  const showFeedback = (msg: string) => {
-    setFeedbackMsg(msg);
-    setTimeout(() => setFeedbackMsg(null), 3500);
+  const qrInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleNameChange = (value: string) => {
+    setName(value);
+    if (!manualCategory) {
+      setCategory(detectCategoryByName(value));
+    }
   };
 
-  const handleNameChange = (val: string) => {
-    setName(val);
-    if (!manualCategory) {
-      setCategory(detectCategoryByName(val));
+  const upsertPantryList = (
+    incoming: { name: string; qty: number; unit: string; category: string }[]
+  ) => {
+    const next = [...pantryItems];
+    for (const item of incoming) {
+      const idx = next.findIndex(
+        (p) => p.name.trim().toLowerCase() === item.name.trim().toLowerCase()
+      );
+      if (idx >= 0) {
+        next[idx] = {
+          ...next[idx],
+          qty: Number((next[idx].qty + item.qty).toFixed(2)),
+          category: item.category || next[idx].category,
+          updatedAt: new Date().toISOString(),
+        };
+      } else {
+        next.unshift({
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          name: item.name,
+          qty: item.qty,
+          unit: item.unit || "un",
+          category: item.category || detectCategoryByName(item.name),
+          updatedAt: new Date().toISOString(),
+        });
+      }
     }
+    onChangePantry(next);
   };
 
   const handleAddPantryItem = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
-    const parsedQty = Math.max(0.1, parseFloat(qty.replace(",", ".")) || 1);
-
-    const existingIdx = pantryItems.findIndex(
-      (i) => i.name.trim().toLowerCase() === name.trim().toLowerCase()
-    );
-
-    if (existingIdx >= 0) {
-      const updated = [...pantryItems];
-      updated[existingIdx] = {
-        ...updated[existingIdx],
-        qty: Number((updated[existingIdx].qty + parsedQty).toFixed(2)),
+    const parsedQty = Math.max(0.01, parseFloat(qty.replace(",", ".")) || 1);
+    upsertPantryList([
+      {
+        name: name.trim(),
+        qty: parsedQty,
+        unit,
         category,
-        updatedAt: new Date().toISOString(),
-      };
-      onChangePantry(updated);
-    } else {
-      onChangePantry([
-        {
-          id: Date.now().toString(),
-          name: name.trim(),
-          qty: parsedQty,
-          unit,
-          category,
-          updatedAt: new Date().toISOString(),
-        },
-        ...pantryItems,
-      ]);
-    }
-
+      },
+    ]);
     setName("");
     setQty("1");
+    setUnit("un");
     setCategory("mercearia");
     setManualCategory(false);
-    showFeedback("Item salvo na Despensa!");
   };
 
-  const adjustQty = (id: string, delta: number) => {
+  const handleAdjustQty = (id: string, delta: number) => {
     onChangePantry(
       pantryItems
         .map((item) =>
           item.id === id
             ? {
                 ...item,
-                qty: Math.max(0, Number((item.qty + delta).toFixed(2))),
+                qty: Number(Math.max(0, item.qty + delta).toFixed(2)),
                 updatedAt: new Date().toISOString(),
               }
             : item
@@ -112,105 +132,53 @@ export const DespensaScreen: React.FC<DespensaScreenProps> = ({
     );
   };
 
-  const removePantryItem = (id: string) => {
-    onChangePantry(pantryItems.filter((i) => i.id !== id));
-  };
-
-  // Leitura de Nota Fiscal por texto colado ou foto
-  const parseReceiptLines = (raw: string) => {
-    const lines = raw
-      .split("\n")
-      .map((l) => l.trim())
-      .filter((l) => l.length >= 3);
-
-    const extracted: {
-      id: string;
-      name: string;
-      qty: number;
-      category: string;
-      selected: boolean;
-    }[] = [];
-
-    for (const line of lines) {
-      // Remove códigos numéricos longos e valores monetários no fim da linha
-      const cleaned = line
-        .replace(/^\d{3,14}\s+/, "")
-        .replace(/R\$\s*\d+[,.]\d{2}.*$/i, "")
-        .replace(/\d+[,.]\d{2}\s*$/, "")
-        .replace(/\s{2,}/g, " ")
-        .trim();
-
-      if (cleaned.length >= 3 && !/^(total|subtotal|troco|cartao|cartão|cpf|cnpj|valor|qtd)/i.test(cleaned)) {
-        extracted.push({
-          id: Date.now().toString() + Math.random().toString(36).slice(2, 6),
-          name: cleaned.slice(0, 45),
-          qty: 1,
-          category: detectCategoryByName(cleaned),
-          selected: true,
-        });
-      }
-    }
-
-    setParsedReceiptItems(extracted);
-  };
-
-  const handleReceiptPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleQrScan = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    setReadingReceipt(true);
-    try {
-      const res = await Tesseract.recognize(file, "por");
-      const text = res.data.text || "";
-      setReceiptText(text);
-      parseReceiptLines(text);
-    } finally {
-      setReadingReceipt(false);
-      if (receiptFileRef.current) receiptFileRef.current.value = "";
-    }
-  };
-
-  const handleImportSelectedReceiptItems = () => {
-    const toImport = parsedReceiptItems.filter((i) => i.selected);
-    if (toImport.length === 0) return;
-
-    const updated = [...pantryItems];
-    for (const item of toImport) {
-      const idx = updated.findIndex(
-        (p) => p.name.trim().toLowerCase() === item.name.trim().toLowerCase()
+    const decoded = await scanQrFromFile(file);
+    if (decoded) {
+      setQrSummary(
+        decoded.isFiscalQr
+          ? `QR Code fiscal detectado${
+              decoded.accessKey ? ` (Chave ${decoded.accessKey.slice(0, 12)}...)` : ""
+            }. Cole os itens do cupom abaixo para limpar e importar.`
+          : `QR Code lido: ${decoded.rawValue.slice(0, 60)}`
       );
-      if (idx >= 0) {
-        updated[idx] = {
-          ...updated[idx],
-          qty: Number((updated[idx].qty + item.qty).toFixed(2)),
-          updatedAt: new Date().toISOString(),
-        };
-      } else {
-        updated.unshift({
-          id: Date.now().toString() + Math.random().toString(36).slice(2, 6),
-          name: item.name,
-          qty: item.qty,
-          unit: "un",
-          category: item.category,
-          updatedAt: new Date().toISOString(),
-        });
-      }
+    } else {
+      setQrSummary("Nenhum QR Code encontrado na foto. Cole o texto da nota abaixo.");
     }
-
-    onChangePantry(updated);
-    setShowReceiptModal(false);
-    setReceiptText("");
-    setParsedReceiptItems([]);
-    showFeedback(`${toImport.length} item(ns) da Nota Fiscal guardado(s) na Despensa!`);
+    if (qrInputRef.current) qrInputRef.current.value = "";
   };
 
-  const filteredItems =
-    selectedFilterCat === "all"
-      ? pantryItems
-      : pantryItems.filter((i) => (i.category || "mercearia") === selectedFilterCat);
+  const handleParseReceipt = () => {
+    const cleaned = cleanReceiptText(receiptText);
+    setPreviewItems(cleaned);
+    if (cleaned.length === 0) {
+      setQrSummary("Nenhum produto válido encontrado. Confira as linhas com nome e valor.");
+    } else {
+      setQrSummary(`${cleaned.length} produto(s) limpo(s) pronto(s) para entrar na Despensa.`);
+    }
+  };
 
-  const groupedCategories = SUPERMARKET_CATEGORIES.map((cat) => ({
+  const handleConfirmReceiptImport = () => {
+    if (previewItems.length === 0) return;
+    upsertPantryList(previewItems);
+    setSentNotice(`${previewItems.length} item(ns) da nota adicionados à Despensa.`);
+    setTimeout(() => setSentNotice(null), 3500);
+    setPreviewItems([]);
+    setReceiptText("");
+    setQrSummary(null);
+    setShowReceiptModal(false);
+  };
+
+  const filteredPantry =
+    selectedFilter === "all"
+      ? pantryItems
+      : pantryItems.filter((i) => (i.category || "mercearia") === selectedFilter);
+
+  const groupedPantry = SUPERMARKET_CATEGORIES.map((cat) => ({
     category: cat,
-    items: filteredItems.filter((i) => (i.category || "mercearia") === cat.id),
+    items: filteredPantry.filter((i) => (i.category || "mercearia") === cat.id),
   })).filter((g) => g.items.length > 0);
 
   return (
@@ -221,7 +189,7 @@ export const DespensaScreen: React.FC<DespensaScreenProps> = ({
             <CestouLogo size={38} />
             <div>
               <h1 className="text-lg font-extrabold text-[#4169E1]">Despensa</h1>
-              <p className="text-[11px] text-[#64748B]">Estoque organizado por setor</p>
+              <p className="text-[11px] text-[#64748B]">Estoque em casa & armazenamento</p>
             </div>
           </div>
           <button
@@ -234,35 +202,32 @@ export const DespensaScreen: React.FC<DespensaScreenProps> = ({
           </button>
         </div>
 
-        {/* Botão integrado de Nota Fiscal dentro da Despensa */}
         <button
           type="button"
           onClick={() => setShowReceiptModal(true)}
-          className="mt-4 w-full py-2.5 px-4 rounded-2xl bg-[#EEF3FF] hover:bg-[#E0E9FF] text-[#4169E1] font-bold text-xs flex items-center justify-center gap-2 transition"
+          className="mt-3 w-full py-2.5 px-3 rounded-xl bg-[#EEF3FF] hover:bg-[#E0E9FF] text-[#4169E1] text-xs font-extrabold transition"
         >
-          <IconNotaFiscal size={24} />
-          Dar entrada rápida via Nota Fiscal
+          QR Code / Importar Nota Fiscal Limpa
         </button>
       </header>
 
       <main className="px-5 mt-5 space-y-4">
-        {feedbackMsg && (
-          <p className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-4 py-2.5 rounded-2xl text-center">
-            {feedbackMsg}
+        {sentNotice && (
+          <p className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-4 py-2 rounded-2xl text-center">
+            {sentNotice}
           </p>
         )}
 
-        {/* Cadastro manual rápido na Despensa */}
         <form
           onSubmit={handleAddPantryItem}
           className="bg-white p-4 rounded-2xl border border-slate-100 shadow-xs space-y-2.5"
         >
-          <p className="text-xs font-bold text-[#1E293B]">Adicionar item em casa</p>
+          <p className="text-xs font-bold text-[#1E293B]">Adicionar item manualmente</p>
           <input
             type="text"
             value={name}
             onChange={(e) => handleNameChange(e.target.value)}
-            placeholder="Ex: Feijão Carioca, Leite Integral, Sabonete"
+            placeholder="Ex: Café, Feijão, Sabão em pó"
             className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:border-[#4169E1]"
           />
 
@@ -272,11 +237,11 @@ export const DespensaScreen: React.FC<DespensaScreenProps> = ({
               setCategory(e.target.value);
               setManualCategory(true);
             }}
-            className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-[#1E293B] bg-white focus:outline-none focus:border-[#4169E1]"
+            className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold bg-white focus:outline-none focus:border-[#4169E1]"
           >
             {SUPERMARKET_CATEGORIES.map((cat) => (
               <option key={cat.id} value={cat.id}>
-                {cat.emoji} {cat.label} ({cat.storageHint})
+                {cat.label}
               </option>
             ))}
           </select>
@@ -284,46 +249,44 @@ export const DespensaScreen: React.FC<DespensaScreenProps> = ({
           <div className="grid grid-cols-3 gap-2">
             <input
               type="number"
-              step="0.1"
+              step="0.01"
               value={qty}
               onChange={(e) => setQty(e.target.value)}
               placeholder="Qtd"
-              className="rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:border-[#4169E1]"
+              className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
             />
             <select
               value={unit}
               onChange={(e) => setUnit(e.target.value)}
-              className="rounded-xl border border-slate-200 px-2 py-2 text-sm bg-white font-bold text-[#4169E1]"
+              className="rounded-xl border border-slate-200 px-2 py-2 text-xs font-semibold bg-white"
             >
               <option value="un">un</option>
               <option value="kg">kg</option>
               <option value="g">g</option>
               <option value="L">L</option>
               <option value="ml">ml</option>
-              <option value="pct">pct</option>
             </select>
             <button
               type="submit"
-              className="rounded-xl bg-[#4169E1] text-white font-bold text-sm hover:bg-[#3155C7] transition"
+              className="rounded-xl bg-[#4169E1] text-white font-bold text-sm"
             >
               + Guardar
             </button>
           </div>
         </form>
 
-        {/* Filtro por setor */}
         {pantryItems.length > 0 && (
           <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
             <button
               type="button"
-              onClick={() => setSelectedFilterCat("all")}
-              className={`shrink-0 px-3 py-1.5 rounded-full text-[11px] font-bold transition ${
-                selectedFilterCat === "all"
+              onClick={() => setSelectedFilter("all")}
+              className={`shrink-0 px-3 py-1.5 rounded-full text-[11px] font-bold ${
+                selectedFilter === "all"
                   ? "bg-[#4169E1] text-white"
                   : "bg-white text-[#64748B] border border-slate-200"
               }`}
             >
-              Todos ({pantryItems.length})
+              Tudo ({pantryItems.length})
             </button>
             {SUPERMARKET_CATEGORIES.filter((c) =>
               pantryItems.some((i) => (i.category || "mercearia") === c.id)
@@ -331,82 +294,69 @@ export const DespensaScreen: React.FC<DespensaScreenProps> = ({
               <button
                 key={cat.id}
                 type="button"
-                onClick={() => setSelectedFilterCat(cat.id)}
-                className={`shrink-0 px-3 py-1.5 rounded-full text-[11px] font-bold transition ${
-                  selectedFilterCat === cat.id
+                onClick={() => setSelectedFilter(cat.id)}
+                className={`shrink-0 px-3 py-1.5 rounded-full text-[11px] font-bold ${
+                  selectedFilter === cat.id
                     ? "bg-[#4169E1] text-white"
                     : "bg-white text-[#64748B] border border-slate-200"
                 }`}
               >
-                {cat.emoji} {cat.label}
+                {cat.label}
               </button>
             ))}
           </div>
         )}
 
-        {/* Estoque agrupado por setor com dica de armazenamento */}
         <div className="space-y-4">
           {pantryItems.length === 0 ? (
             <div className="bg-white p-6 rounded-2xl border border-slate-100 text-center text-sm text-[#64748B]">
-              Sua despensa está vazia. Adicione itens acima, importe pela Nota Fiscal ou finalize uma
-              compra em <strong>Ir às Compras</strong>!
+              Sua despensa está vazia. Finalize uma compra ou adicione itens acima.
             </div>
           ) : (
-            groupedCategories.map(({ category: cat, items: catItems }) => (
+            groupedPantry.map(({ category: cat, items: catItems }) => (
               <div key={cat.id} className="space-y-2">
                 <div className="px-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-extrabold text-[#4169E1]">
-                      {cat.emoji} {cat.label}
-                    </span>
-                    <span className="text-[10px] text-[#64748B]">{cat.storageHint}</span>
-                  </div>
+                  <span className="text-xs font-extrabold text-[#4169E1]">{cat.label}</span>
+                  <p className="text-[10px] text-[#64748B]">{STORAGE_TIPS[cat.id]}</p>
                 </div>
 
                 {catItems.map((item) => (
                   <div
                     key={item.id}
-                    className="bg-white p-3.5 rounded-2xl border border-slate-100 shadow-xs flex items-center justify-between gap-2"
+                    className="bg-white p-3.5 rounded-2xl border border-slate-100 flex items-center justify-between gap-2"
                   >
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-0">
                       <p className="text-sm font-bold text-[#1E293B] truncate">{item.name}</p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onSendToShoppingList(item.name, item.category);
-                          showFeedback(`"${item.name}" enviado para Ir às Compras!`);
-                        }}
-                        className="text-[11px] font-semibold text-[#4169E1] hover:underline mt-0.5"
-                      >
-                        + Repor na lista de compras
-                      </button>
+                      <p className="text-xs text-[#64748B]">
+                        {item.qty} {item.unit} • {getCategoryLabel(item.category)}
+                      </p>
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
-                        onClick={() => adjustQty(item.id, -1)}
-                        className="w-7 h-7 rounded-lg bg-[#EEF3FF] text-[#4169E1] font-extrabold text-sm"
+                        onClick={() => handleAdjustQty(item.id, -1)}
+                        className="w-7 h-7 rounded-lg bg-slate-100 font-bold text-xs"
                       >
                         -
                       </button>
-                      <span className="px-2 text-xs font-extrabold text-[#1E293B] min-w-[46px] text-center">
-                        {item.qty} {item.unit}
-                      </span>
                       <button
                         type="button"
-                        onClick={() => adjustQty(item.id, 1)}
-                        className="w-7 h-7 rounded-lg bg-[#EEF3FF] text-[#4169E1] font-extrabold text-sm"
+                        onClick={() => handleAdjustQty(item.id, 1)}
+                        className="w-7 h-7 rounded-lg bg-slate-100 font-bold text-xs"
                       >
                         +
                       </button>
                       <button
                         type="button"
-                        onClick={() => removePantryItem(item.id)}
-                        className="text-xs text-slate-400 hover:text-red-500 pl-1"
-                        title="Remover"
+                        onClick={() => {
+                          onSendToShoppingList(item.name, item.category);
+                          setSentNotice(`"${item.name}" enviado para Ir às Compras.`);
+                          setTimeout(() => setSentNotice(null), 3000);
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-[#EEF3FF] text-[#4169E1] text-[10px] font-extrabold"
                       >
-                        ✕
+                        + Lista
                       </button>
                     </div>
                   </div>
@@ -417,91 +367,80 @@ export const DespensaScreen: React.FC<DespensaScreenProps> = ({
         </div>
       </main>
 
-      {/* Modal de Nota Fiscal dentro da Despensa */}
       {showReceiptModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-30">
-          <div className="bg-white rounded-3xl p-5 max-w-sm w-full space-y-3.5 shadow-xl max-h-[85vh] overflow-y-auto">
+          <div className="bg-white rounded-3xl p-5 max-w-sm w-full space-y-3 shadow-xl max-h-[88vh] overflow-y-auto">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <IconNotaFiscal size={28} />
-                <h2 className="text-base font-extrabold text-[#4169E1]">Nota Fiscal</h2>
-              </div>
+              <h2 className="text-base font-extrabold text-[#4169E1]">Nota Fiscal / QR Code</h2>
               <button
                 type="button"
                 onClick={() => setShowReceiptModal(false)}
-                className="text-xs font-bold text-slate-400 hover:text-slate-600 px-2 py-1"
+                className="text-xs font-bold text-slate-400 px-2 py-1"
               >
                 ✕
               </button>
             </div>
 
-            <p className="text-xs text-[#64748B]">
-              Tire foto do cupom fiscal ou cole a lista de produtos da nota para guardar tudo de uma
-              vez na Despensa:
-            </p>
-
             <button
               type="button"
-              onClick={() => receiptFileRef.current?.click()}
-              disabled={readingReceipt}
-              className="w-full py-2.5 rounded-xl bg-[#EEF3FF] text-[#4169E1] font-bold text-xs flex items-center justify-center gap-2"
+              onClick={() => qrInputRef.current?.click()}
+              className="w-full py-2 rounded-xl bg-[#EEF3FF] text-[#4169E1] text-xs font-bold"
             >
-              <span>📷</span>
-              {readingReceipt ? "Lendo cupom fiscal..." : "Tirar foto / Escolher foto da Nota"}
+              Ler QR Code do Cupom
             </button>
             <input
-              ref={receiptFileRef}
+              ref={qrInputRef}
               type="file"
               accept="image/*"
               capture="environment"
-              onChange={handleReceiptPhoto}
+              onChange={handleQrScan}
               className="hidden"
             />
+
+            {qrSummary && (
+              <p className="text-[11px] font-bold text-[#4169E1] bg-[#EEF3FF] px-3 py-2 rounded-xl">
+                {qrSummary}
+              </p>
+            )}
 
             <textarea
               rows={4}
               value={receiptText}
-              onChange={(e) => {
-                setReceiptText(e.target.value);
-                parseReceiptLines(e.target.value);
-              }}
-              placeholder="Ou cole aqui os itens da Nota Fiscal (um por linha)..."
+              onChange={(e) => setReceiptText(e.target.value)}
+              placeholder={"Cole as linhas do cupom fiscal:\n001 789123456 ARROZ 5KG 24,90\nTOTAL A PAGAR 24,90"}
               className="w-full rounded-xl border border-slate-200 p-2.5 text-xs focus:outline-none focus:border-[#4169E1]"
             />
 
-            {parsedReceiptItems.length > 0 && (
-              <div className="space-y-2">
-                <p className="text-xs font-bold text-[#1E293B]">
-                  Itens identificados ({parsedReceiptItems.filter((i) => i.selected).length}):
-                </p>
-                <div className="max-h-44 overflow-y-auto space-y-1.5 pr-1">
-                  {parsedReceiptItems.map((item) => (
-                    <label
-                      key={item.id}
-                      className="flex items-center gap-2 p-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-xs"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={item.selected}
-                        onChange={() =>
-                          setParsedReceiptItems((prev) =>
-                            prev.map((p) =>
-                              p.id === item.id ? { ...p, selected: !p.selected } : p
-                            )
-                          )
-                        }
-                      />
-                      <span className="flex-1 truncate font-semibold">{item.name}</span>
-                    </label>
-                  ))}
-                </div>
+            <button
+              type="button"
+              onClick={handleParseReceipt}
+              className="w-full py-2.5 rounded-xl bg-[#4169E1] text-white text-xs font-bold"
+            >
+              Limpar itens do cupom
+            </button>
 
+            {previewItems.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-[11px] font-bold text-[#1E293B]">Prévia limpa:</p>
+                {previewItems.map((pi) => (
+                  <div
+                    key={pi.id}
+                    className="p-2.5 rounded-xl bg-[#F8FAFC] border border-slate-200 flex items-center justify-between text-xs"
+                  >
+                    <span className="font-bold truncate">
+                      {pi.name} ({pi.qty} {pi.unit})
+                    </span>
+                    <span className="text-[10px] font-bold text-[#4169E1] shrink-0 ml-2">
+                      {getCategoryLabel(pi.category)}
+                    </span>
+                  </div>
+                ))}
                 <button
                   type="button"
-                  onClick={handleImportSelectedReceiptItems}
-                  className="w-full py-2.5 rounded-xl bg-emerald-600 text-white font-bold text-xs"
+                  onClick={handleConfirmReceiptImport}
+                  className="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold"
                 >
-                  Guardar selecionados na Despensa
+                  Adicionar {previewItems.length} item(ns) à Despensa
                 </button>
               </div>
             )}
