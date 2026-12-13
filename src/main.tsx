@@ -392,23 +392,8 @@ function App() {
     }
 
     return (
-      <div className="min-h-screen bg-[#F8FAFC] text-[#1E293B] max-w-md mx-auto pb-20">
-        <header className="bg-white px-5 py-4 shadow-sm border-b border-slate-100 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <CestouLogo size={38} />
-            <h1 className="text-lg font-bold text-[#4169E1]">Cardápio</h1>
-          </div>
-          <button
-            onClick={() => setActiveTab("home")}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#EEF3FF] text-[#4169E1] text-xs font-bold"
-          >
-            <IconHome size={20} />
-            Voltar
-          </button>
-        </header>
-
-        <main className="p-6 text-center mt-10">
-          <CardapioScreen
+      <CardapioScreen
+            pantryItems={pantryItems}
             onBackHome={() => setActiveTab("home")}
             onAddIngredientsToList={(entries) => {
               setItems((prev) => [
@@ -425,8 +410,6 @@ function App() {
               ]);
             }}
           />
-        </main>
-      </div>
     );
   };
 
@@ -492,4 +475,5 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
     <App />
   </React.StrictMode>
 );
+
 
