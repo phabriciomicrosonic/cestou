@@ -9,9 +9,7 @@ import { extractSmartProductData } from "@/lib/photoAiExtractor";
 import {
   cleanReceiptText,
   compareReceiptWithShoppingList,
-  scanQrFromFile,
   type ListComparisonEntry,
-  type QrScanResult,
 } from "@/lib/qrAndReceiptService";
 import {
   SUPERMARKET_CATEGORIES,
@@ -81,11 +79,9 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
 
   // Modal de Conferencia da Lista por QR Code / Cupom Fiscal
   const [showAuditModal, setShowAuditModal] = useState(false);
-  const [qrScanResult, setQrScanResult] = useState<QrScanResult | null>(null);
   const [receiptRawInput, setReceiptRawInput] = useState("");
   const [auditEntries, setAuditEntries] = useState<ListComparisonEntry[]>([]);
   const [auditFeedback, setAuditFeedback] = useState<string | null>(null);
-  const [scanningQr, setScanningQr] = useState(false);
 
   // Modal rapido de Custo por Kg dentro de Ir as Compras
   const [showKgModal, setShowKgModal] = useState(false);
@@ -117,7 +113,6 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
   const [pendingSyncCount, setPendingSyncCount] = useState<number>(0);
 
   const photoInputRef = useRef<HTMLInputElement | null>(null);
-  const qrFileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
@@ -310,35 +305,6 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
     } finally {
       setReadingPhoto(false);
       if (photoInputRef.current) photoInputRef.current.value = "";
-    }
-  };
-
-  // Escanear QR Code de Cupom Fiscal / Produto
-  const handleQrFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setScanningQr(true);
-    setAuditFeedback(null);
-
-    try {
-      const decoded = await scanQrFromFile(file);
-      if (decoded) {
-        setQrScanResult(decoded);
-        setAuditFeedback(
-          decoded.isFiscalQr
-            ? "QR Code fiscal lido! Cole as linhas do cupom abaixo para cruzar com sua lista."
-            : "QR Code lido! Se quiser conferir itens do cupom, cole o texto abaixo."
-        );
-      } else {
-        setAuditFeedback(
-          "Nenhum QR Code detectado na imagem. Você pode colar os itens do cupom diretamente abaixo."
-        );
-      }
-    } catch {
-      setAuditFeedback("Erro ao ler o arquivo de QR Code.");
-    } finally {
-      setScanningQr(false);
-      if (qrFileInputRef.current) qrFileInputRef.current.value = "";
     }
   };
 
@@ -864,7 +830,7 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
           )}
         </div>
 
-        {/* Atalhos internos: Custo por Kg + Compra em Conjunto + Conferir Cupom/QR */}
+        {/* Atalhos internos: Custo por Kg + Compra em Conjunto + Conferir Cupom */}
         <div className="mt-3 grid grid-cols-3 gap-1.5">
           <button
             type="button"
@@ -1122,7 +1088,7 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
           <div className="bg-white rounded-3xl p-5 max-w-sm w-full space-y-3.5 shadow-xl max-h-[88vh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-extrabold text-[#4169E1]">
-                Conferir Lista com Cupom / QR
+                Conferir Lista com Cupom
               </h2>
               <button
                 type="button"
@@ -1134,37 +1100,9 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
             </div>
 
             <p className="text-[11px] text-[#64748B] leading-snug">
-              Leia o QR Code do cupom fiscal ou cole as linhas de itens para conferir o que bate
+              Cole as linhas do cupom fiscal para conferir o que bate
               com a lista selecionada e corrigir diferenças.
             </p>
-
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => qrFileInputRef.current?.click()}
-                disabled={scanningQr}
-                className="flex-1 py-2 px-3 rounded-xl bg-[#EEF3FF] text-[#4169E1] text-xs font-bold"
-              >
-                {scanningQr ? "Lendo QR..." : "Escanear QR Code"}
-              </button>
-              <input
-                ref={qrFileInputRef}
-                type="file"
-                accept="image/*"
-                capture="environment"
-                onChange={handleQrFileChange}
-                className="hidden"
-              />
-            </div>
-
-            {qrScanResult && (
-              <div className="p-2.5 rounded-xl bg-[#F8FAFC] border border-slate-200 text-[10px] break-all">
-                <p className="font-bold text-[#4169E1]">
-                  {qrScanResult.isFiscalQr ? "QR Code Fiscal detectado" : "QR Code lido"}
-                </p>
-                <p className="text-[#64748B] mt-0.5">{qrScanResult.rawValue}</p>
-              </div>
-            )}
 
             <textarea
               rows={4}
@@ -1597,3 +1535,4 @@ export const ComprasScreen: React.FC<ComprasScreenProps> = ({
     </div>
   );
 };
+

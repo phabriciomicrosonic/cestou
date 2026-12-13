@@ -2,7 +2,6 @@
 import { CestouLogo, IconHome } from "./CestouIcons";
 import {
   cleanReceiptText,
-  scanQrFromFile,
   type CleanedReceiptItem,
 } from "@/lib/qrAndReceiptService";
 import {
@@ -56,10 +55,8 @@ export const DespensaScreen: React.FC<DespensaScreenProps> = ({
 
   const [showReceiptModal, setShowReceiptModal] = useState(false);
   const [receiptText, setReceiptText] = useState("");
-  const [qrSummary, setQrSummary] = useState<string | null>(null);
   const [previewItems, setPreviewItems] = useState<CleanedReceiptItem[]>([]);
 
-  const qrInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleNameChange = (value: string) => {
     setName(value);
@@ -132,31 +129,13 @@ export const DespensaScreen: React.FC<DespensaScreenProps> = ({
     );
   };
 
-  const handleQrScan = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const decoded = await scanQrFromFile(file);
-    if (decoded) {
-      setQrSummary(
-        decoded.isFiscalQr
-          ? `QR Code fiscal detectado${
-              decoded.accessKey ? ` (Chave ${decoded.accessKey.slice(0, 12)}...)` : ""
-            }. Cole os itens do cupom abaixo para limpar e importar.`
-          : `QR Code lido: ${decoded.rawValue.slice(0, 60)}`
-      );
-    } else {
-      setQrSummary("Nenhum QR Code encontrado na foto. Cole o texto da nota abaixo.");
-    }
-    if (qrInputRef.current) qrInputRef.current.value = "";
-  };
-
   const handleParseReceipt = () => {
     const cleaned = cleanReceiptText(receiptText);
     setPreviewItems(cleaned);
     if (cleaned.length === 0) {
-      setQrSummary("Nenhum produto válido encontrado. Confira as linhas com nome e valor.");
+      setSentNotice("Nenhum produto válido encontrado. Confira as linhas com nome e valor.");
     } else {
-      setQrSummary(`${cleaned.length} produto(s) limpo(s) pronto(s) para entrar na Despensa.`);
+      setSentNotice(`${cleaned.length} produto(s) limpo(s) pronto(s) para entrar na Despensa.`);
     }
   };
 
@@ -167,7 +146,7 @@ export const DespensaScreen: React.FC<DespensaScreenProps> = ({
     setTimeout(() => setSentNotice(null), 3500);
     setPreviewItems([]);
     setReceiptText("");
-    setQrSummary(null);
+    setSentNotice(null);
     setShowReceiptModal(false);
   };
 
@@ -207,7 +186,7 @@ export const DespensaScreen: React.FC<DespensaScreenProps> = ({
           onClick={() => setShowReceiptModal(true)}
           className="mt-3 w-full py-2.5 px-3 rounded-xl bg-[#EEF3FF] hover:bg-[#E0E9FF] text-[#4169E1] text-xs font-extrabold transition"
         >
-          QR Code / Importar Nota Fiscal Limpa
+          Importar Nota Fiscal Limpa
         </button>
       </header>
 
@@ -371,7 +350,7 @@ export const DespensaScreen: React.FC<DespensaScreenProps> = ({
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-30">
           <div className="bg-white rounded-3xl p-5 max-w-sm w-full space-y-3 shadow-xl max-h-[88vh] overflow-y-auto">
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-extrabold text-[#4169E1]">Nota Fiscal / QR Code</h2>
+              <h2 className="text-base font-extrabold text-[#4169E1]">Importar Nota Fiscal</h2>
               <button
                 type="button"
                 onClick={() => setShowReceiptModal(false)}
@@ -397,9 +376,9 @@ export const DespensaScreen: React.FC<DespensaScreenProps> = ({
               className="hidden"
             />
 
-            {qrSummary && (
+            {sentNotice && (
               <p className="text-[11px] font-bold text-[#4169E1] bg-[#EEF3FF] px-3 py-2 rounded-xl">
-                {qrSummary}
+                {sentNotice}
               </p>
             )}
 
@@ -450,3 +429,4 @@ export const DespensaScreen: React.FC<DespensaScreenProps> = ({
     </div>
   );
 };
+
