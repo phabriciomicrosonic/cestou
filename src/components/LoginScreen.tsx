@@ -7,8 +7,9 @@ interface LoginScreenProps {
 }
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({ onContinueOffline }) => {
-  const [loading, setLoading] = useState(false);
-  const [showEmailForm, setShowEmailForm] = useState(false);
+  const [loadingGoogle, setLoadingGoogle] = useState(false);
+  const [loadingEmail, setLoadingEmail] = useState(false);
+  const [showEmailForm, setShowEmailForm] = useState(true);
   const [isSignUp, setIsSignUp] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -16,62 +17,89 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onContinueOffline }) =
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
   const handleGoogleLogin = async () => {
+    setErrorMsg(null);
+    setInfoMsg(null);
+
     if (!supabase || !isSupabaseConfigured) {
-      setErrorMsg("Configuração do Supabase não encontrada neste build.");
+      setErrorMsg("Supabase não configurado neste build. Verifique os Secrets no GitHub.");
       return;
     }
 
-    setLoading(true);
-    setErrorMsg(null);
-
-    const redirectTo = window.location.origin + window.location.pathname;
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: { redirectTo },
-    });
-
-    if (error) {
-      setErrorMsg(error.message);
-      setLoading(false);
+    setLoadingGoogle(true);
+    try {
+      const redirectTo = `${window.location.origin}/cestou/`;
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: { redirectTo },
+      });
+      if (error) {
+        setErrorMsg(error.message);
+        setLoadingGoogle(false);
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Erro ao iniciar login com Google.");
+      setLoadingGoogle(false);
     }
   };
 
   const handleEmailAuth = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!supabase || !isSupabaseConfigured) {
-      setErrorMsg("Configuração do Supabase não encontrada neste build.");
-      return;
-    }
-    if (!email.trim() || password.length < 6) {
-      setErrorMsg("Informe um e-mail válido e uma senha com pelo menos 6 caracteres.");
-      return;
-    }
-
-    setLoading(true);
     setErrorMsg(null);
     setInfoMsg(null);
 
-    if (isSignUp) {
-      const { error } = await supabase.auth.signUp({
-        email: email.trim(),
-        password,
-      });
-      if (error) {
-        setErrorMsg(error.message);
-      } else {
-        setInfoMsg("Conta criada! Verifique seu e-mail se a confirmação estiver ativa ou faça login.");
-        setIsSignUp(false);
-      }
-    } else {
-      const { error } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
-        password,
-      });
-      if (error) {
-        setErrorMsg("E-mail ou senha inválidos.");
-      }
+    if (!supabase || !isSupabaseConfigured) {
+      setErrorMsg("Supabase não configurado neste build. Verifique os Secrets no GitHub.");
+      return;
     }
-    setLoading(false);
+
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !cleanEmail.includes("@")) {
+      setErrorMsg("Digite um e-mail válido.");
+      return;
+    }
+    if (password.length < 6) {
+      setErrorMsg("A senha precisa ter pelo menos 6 caracteres.");
+      return;
+    }
+
+    setLoadingEmail(true);
+    try {
+      if (isSignUp) {
+        const { data, error } = await supabase.auth.signUp({
+          email: cleanEmail,
+          password,
+          options: {
+            emailRedirectTo: `${window.location.origin}/cestou/`,
+          },
+        });
+        if (error) {
+          setErrorMsg(error.message);
+        } else if (data.session) {
+          setInfoMsg("Conta criada e conectada!");
+        } else {
+          setInfoMsg("Conta criada! Confira sua caixa de entrada (ou spam) para confirmar o e-mail.");
+          setIsSignUp(false);
+        }
+      } else {
+        const { error } = await supabase.auth.signInWithPassword({
+          email: cleanEmail,
+          password,
+        });
+        if (error) {
+          setErrorMsg(
+            error.message.toLowerCase().includes("invalid login credentials")
+              ? "E-mail ou senha incorretos (ou conta ainda não confirmada)."
+              : error.message
+          );
+        } else {
+          setInfoMsg("Login realizado com sucesso!");
+        }
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Falha de conexão ao autenticar por e-mail.");
+    } finally {
+      setLoadingEmail(false);
+    }
   };
 
   return (
@@ -90,7 +118,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onContinueOffline }) =
           <button
             type="button"
             onClick={handleGoogleLogin}
-            disabled={loading}
+            disabled={loadingGoogle || loadingEmail}
             className="w-full py-3 px-4 rounded-xl bg-[#4169E1] hover:bg-[#3155C7] text-white font-bold text-sm flex items-center justify-center gap-3 shadow-xs transition disabled:opacity-60"
           >
             <svg className="w-5 h-5 bg-white rounded-full p-0.5" viewBox="0 0 24 24">
@@ -111,7 +139,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onContinueOffline }) =
                 d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
               />
             </svg>
-            {loading ? "Conectando..." : "Entrar com Google"}
+            {loadingGoogle ? "Conectando..." : "Entrar com Google"}
           </button>
 
           <button
@@ -119,8 +147,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onContinueOffline }) =
             onClick={() => {
               setShowEmailForm(!showEmailForm);
               setErrorMsg(null);
+              setInfoMsg(null);
             }}
-            className="w-full py-2.5 px-4 rounded-xl border border-slate-200 hover:border-[#4169E1]/50 text-[#1E293B] font-semibold text-xs transition"
+            className="w-full py-2 px-4 rounded-xl border border-slate-200 hover:border-[#4169E1]/50 text-[#1E293B] font-semibold text-xs transition"
           >
             {showEmailForm ? "Ocultar login com e-mail" : "Entrar ou criar conta com E-mail"}
           </button>
@@ -132,6 +161,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onContinueOffline }) =
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="Seu e-mail"
+                autoComplete="email"
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:border-[#4169E1]"
               />
               <input
@@ -139,21 +169,30 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onContinueOffline }) =
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Sua senha (mín. 6 caracteres)"
+                autoComplete={isSignUp ? "new-password" : "current-password"}
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:border-[#4169E1]"
               />
               <button
                 type="submit"
-                disabled={loading}
-                className="w-full py-2.5 rounded-xl bg-[#4169E1] text-white font-bold text-xs"
+                disabled={loadingEmail || loadingGoogle}
+                className="w-full py-2.5 rounded-xl bg-[#4169E1] hover:bg-[#3155C7] text-white font-bold text-xs transition disabled:opacity-60"
               >
-                {isSignUp ? "Criar conta com E-mail" : "Entrar com E-mail"}
+                {loadingEmail
+                  ? "Aguarde..."
+                  : isSignUp
+                  ? "Criar conta com E-mail"
+                  : "Entrar com E-mail"}
               </button>
               <button
                 type="button"
-                onClick={() => setIsSignUp(!isSignUp)}
+                onClick={() => {
+                  setIsSignUp(!isSignUp);
+                  setErrorMsg(null);
+                  setInfoMsg(null);
+                }}
                 className="w-full text-center text-[11px] text-[#4169E1] font-semibold pt-1"
               >
-                {isSignUp ? "Já tenho conta — fazer login" : "Não tem senha? Criar conta"}
+                {isSignUp ? "Já tenho conta — fazer login" : "Não tem conta? Criar com E-mail"}
               </button>
             </form>
           )}
