@@ -13,6 +13,7 @@ import {
 
 export type AppTab =
   | "home"
+  | "perfil"
   | "compras"
   | "despensa"
   | "compartilhada"
@@ -25,8 +26,7 @@ interface HomeDashboardProps {
   activeTab: AppTab;
   onSelectTab: (tab: AppTab) => void;
   userName?: string;
-  isGuest?: boolean;
-  onAuthAction?: () => void;
+  avatarUrl?: string;
   itensListaCount?: number;
 }
 
@@ -34,8 +34,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   activeTab,
   onSelectTab,
   userName = "Fabricio",
-  isGuest = false,
-  onAuthAction,
+  avatarUrl = "",
   itensListaCount = 0,
 }) => {
   const menuItems: {
@@ -88,6 +87,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
     },
   ];
 
+  const initial = (userName || "C").charAt(0).toUpperCase();
+
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-[#1E293B] pb-24 max-w-md mx-auto">
       <header className="bg-white px-5 pt-6 pb-5 rounded-b-3xl shadow-sm border-b border-slate-100">
@@ -102,15 +103,24 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             </div>
           </div>
 
-          {onAuthAction && (
-            <button
-              type="button"
-              onClick={onAuthAction}
-              className="px-3 py-1.5 rounded-full bg-[#EEF3FF] text-[#4169E1] text-xs font-semibold hover:bg-[#E0E9FF] transition"
-            >
-              {isGuest ? "Entrar" : "Sair"}
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => onSelectTab("perfil")}
+            className="flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full bg-[#EEF3FF] text-[#4169E1] text-xs font-bold hover:bg-[#E0E9FF] transition"
+          >
+            {avatarUrl ? (
+              <img
+                src={avatarUrl}
+                alt={userName}
+                className="w-7 h-7 rounded-full object-cover border border-white"
+              />
+            ) : (
+              <span className="w-7 h-7 rounded-full bg-[#4169E1] text-white flex items-center justify-center text-xs font-extrabold">
+                {initial}
+              </span>
+            )}
+            Meu Perfil
+          </button>
         </div>
       </header>
 

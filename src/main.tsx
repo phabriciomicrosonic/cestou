@@ -5,6 +5,7 @@ import { supabase } from "./integrations/supabase/client";
 import { LoginScreen } from "./components/LoginScreen";
 import { HomeDashboard, type AppTab } from "./components/HomeDashboard";
 import { ComprasScreen, type ShoppingItem } from "./components/ComprasScreen";
+import { ProfileScreen, type UserProfileData } from "./components/ProfileScreen";
 import { CestouLogo, IconHome } from "./components/CestouIcons";
 import type { User } from "@supabase/supabase-js";
 
@@ -15,6 +16,18 @@ function App() {
   });
   const [checkingAuth, setCheckingAuth] = useState<boolean>(Boolean(supabase));
   const [activeTab, setActiveTab] = useState<AppTab>("home");
+
+  const [profile, setProfile] = useState<UserProfileData>(() => {
+    try {
+      const saved = localStorage.getItem("cestou_profile");
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return {
+      username: "fabricio",
+      fullName: "Fabricio",
+      avatarUrl: "",
+    };
+  });
 
   const [budget, setBudget] = useState<number>(() => {
     const saved = localStorage.getItem("cestou_budget");
@@ -31,12 +44,35 @@ function App() {
   });
 
   useEffect(() => {
+    localStorage.setItem("cestou_profile", JSON.stringify(profile));
+  }, [profile]);
+
+  useEffect(() => {
     localStorage.setItem("cestou_budget", String(budget));
   }, [budget]);
 
   useEffect(() => {
     localStorage.setItem("cestou_items", JSON.stringify(items));
   }, [items]);
+
+  const syncProfileFromUser = (u: User | null) => {
+    if (!u) return;
+    const meta = u.user_metadata || {};
+    setProfile((prev) => ({
+      username:
+        meta.username ||
+        prev.username ||
+        u.email?.split("@")[0] ||
+        "usuario",
+      fullName:
+        meta.full_name ||
+        meta.name ||
+        prev.fullName ||
+        u.email?.split("@")[0] ||
+        "Usuário Cestou",
+      avatarUrl: meta.avatar_url || meta.picture || prev.avatarUrl || "",
+    }));
+  };
 
   useEffect(() => {
     if (!supabase) {
@@ -45,13 +81,17 @@ function App() {
     }
 
     supabase.auth.getSession().then(({ data }) => {
-      setUser(data.session?.user ?? null);
+      const currentUser = data.session?.user ?? null;
+      setUser(currentUser);
+      syncProfileFromUser(currentUser);
       setCheckingAuth(false);
     });
 
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user ?? null);
-      if (session?.user) {
+      const currentUser = session?.user ?? null;
+      setUser(currentUser);
+      syncProfileFromUser(currentUser);
+      if (currentUser) {
         setGuestMode(false);
         localStorage.removeItem("cestou_guest");
       }
@@ -82,12 +122,12 @@ function App() {
     );
   }
 
-  const displayName =
-    user?.user_metadata?.full_name?.split(" ")[0] ||
-    user?.email?.split("@")[0] ||
+  const firstName =
+    profile.fullName?.trim().split(" ")[0] ||
+    profile.username ||
     "Fabricio";
 
-  const handleAuthAction = async () => {
+  const handleLogout = async () => {
     if (user && supabase) {
       await supabase.auth.signOut();
       setUser(null);
@@ -97,14 +137,39 @@ function App() {
     setActiveTab("home");
   };
 
+  const handleAccountDeleted = () => {
+    localStorage.removeItem("cestou_profile");
+    localStorage.removeItem("cestou_budget");
+    localStorage.removeItem("cestou_items");
+    localStorage.removeItem("cestou_guest");
+    setUser(null);
+    setGuestMode(false);
+    setItems([]);
+    setBudget(500);
+    setProfile({ username: "usuario", fullName: "Usuário Cestou", avatarUrl: "" });
+    setActiveTab("home");
+  };
+
+  if (activeTab === "perfil") {
+    return (
+      <ProfileScreen
+        user={user}
+        profile={profile}
+        onUpdateProfile={setProfile}
+        onBackHome={() => setActiveTab("home")}
+        onLogout={handleLogout}
+        onAccountDeleted={handleAccountDeleted}
+      />
+    );
+  }
+
   if (activeTab === "home") {
     return (
       <HomeDashboard
         activeTab={activeTab}
         onSelectTab={setActiveTab}
-        userName={displayName}
-        isGuest={!user}
-        onAuthAction={handleAuthAction}
+        userName={firstName}
+        avatarUrl={profile.avatarUrl}
         itensListaCount={items.length}
       />
     );
@@ -124,6 +189,7 @@ function App() {
 
   const titulos: Record<AppTab, string> = {
     home: "Home",
+    perfil: "Meu Perfil",
     compras: "Ir às Compras",
     despensa: "Despensa",
     compartilhada: "Compra em Conjunto",

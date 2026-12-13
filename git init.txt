@@ -1,0 +1,11 @@
+git init
+git add .
+git commit -m "Versao inicial do Cestou"
+git branch -M main
+git remote add origin https:/github.com/phabriciomicrosonic/cestou.git
+git push -u origin main
+
+
+
+git config --global user.name "phabriciomicrosonic"
+git config --global user.email "phabriciomicrosonic@gmail.com"
