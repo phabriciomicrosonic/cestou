@@ -995,7 +995,7 @@ export const FeedAndCreateScreen: React.FC<FeedAndCreateScreenProps> = ({
               <ul className="space-y-1.5">
                 {openedIngredients.map((ing, idx) => {
                   const inStock = checkInPantry(ing.name);
-                  const convertedHint = formatConvertedHint(ing.qty || 1, ing.unit, ing.name);
+                  const convertedHint = formatConvertedHint(ing.qty || 1, ing.unit || "un", ing.name);
                   return (
                     <li key={idx}>
                       <label className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-100 text-xs cursor-pointer">
@@ -1064,5 +1064,6 @@ export const FeedAndCreateScreen: React.FC<FeedAndCreateScreenProps> = ({
     </div>
   );
 };
+
 
 
